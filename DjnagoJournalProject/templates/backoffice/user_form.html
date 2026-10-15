@@ -1,0 +1,61 @@
+{% extends "backoffice/base.html" %}
+{% block page_title %}{% if is_edit %}Modifier {{ target.username }}{% else %}Nouveau compte{% endif %}{% endblock %}
+{% block breadcrumb %}<a href="{% url 'backoffice:user_list' %}">Comptes</a>{% if is_edit %}<a href="{% url 'backoffice:user_detail' target.pk %}">{{ target.username }}</a><span aria-current="page">Modifier</span>{% else %}<span aria-current="page">Nouveau</span>{% endif %}{% endblock %}
+{% block heading %}{% if is_edit %}Modifier le compte{% else %}Nouveau compte{% endif %}{% endblock %}
+{% block subheading %}<p class="bo-sub">Les champs marqués d’un <span class="req">*</span> sont obligatoires.</p>{% endblock %}
+{% block content %}
+{% include "partials/form_errors.html" %}
+<form method="post" class="bo-form" data-guard data-loading novalidate>
+  {% csrf_token %}
+  <section class="panel">
+    <header class="panel-head"><h2>Identité</h2></header>
+    <div class="form-grid">
+      {% include "partials/field.html" with field=form.username %}
+      {% include "partials/field.html" with field=form.email %}
+      {% include "partials/field.html" with field=form.first_name %}
+      {% include "partials/field.html" with field=form.last_name %}
+    </div>
+  </section>
+
+  {% if not is_edit %}
+  <section class="panel">
+    <header class="panel-head"><h2>Mot de passe initial</h2></header>
+    <div class="form-grid">
+      {% include "partials/field.html" with field=form.password1 icon="key-round" toggle=True %}
+      {% include "partials/field.html" with field=form.password2 icon="key-round" toggle=True %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="panel">
+    <header class="panel-head">
+      <h2>Rôle &amp; accès</h2>
+    </header>
+    <div class="form-stack">
+      <fieldset class="role-picker">
+        <legend class="field-label">{{ form.role.label }} <span class="req" aria-hidden="true">*</span></legend>
+        <div class="role-options">
+          {% for choice in form.role %}
+          <label class="role-option" for="{{ choice.id_for_label }}">
+            {{ choice.tag }}
+            <span class="role-option-icon"><i data-lucide="{% if choice.data.value == 'admin' %}shield-check{% else %}user-round{% endif %}" aria-hidden="true"></i></span>
+            <span class="role-option-text">
+              <strong>{{ choice.choice_label }}</strong>
+              <small>{% if choice.data.value == 'admin' %}Gère les comptes depuis l’espace de gestion. N’accède jamais au contenu des journaux.{% else %}Accède uniquement à son journal personnel.{% endif %}</small>
+            </span>
+          </label>
+          {% endfor %}
+        </div>
+        {% if form.role.help_text %}<div class="help">{{ form.role.help_text }}</div>{% endif %}
+        {% for error in form.role.errors %}<p class="field-error" role="alert"><i data-lucide="circle-alert" aria-hidden="true"></i>{{ error }}</p>{% endfor %}
+      </fieldset>
+      {% include "partials/field.html" with field=form.is_active %}
+    </div>
+  </section>
+
+  <div class="form-actions">
+    <a class="btn btn-ghost" href="{% if is_edit %}{% url 'backoffice:user_detail' target.pk %}{% else %}{% url 'backoffice:user_list' %}{% endif %}">Annuler</a>
+    <button type="submit" class="btn btn-primary" data-loading-label="Enregistrement…"><span class="spinner" aria-hidden="true"></span><i data-lucide="check" aria-hidden="true"></i><span data-label>{% if is_edit %}Enregistrer{% else %}Créer le compte{% endif %}</span></button>
+  </div>
+</form>
+{% endblock %}

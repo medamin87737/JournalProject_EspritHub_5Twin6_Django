@@ -1,0 +1,10 @@
+{
+  "description": "Experience a private and intelligent journaling platform that transcribes voice notes, summarizes days, and organizes memories with AI-driven features.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

@@ -1,0 +1,85 @@
+{% extends "front/base.html" %}
+{% load ui %}
+{% block title %}Mon journal{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Votre histoire</span>
+    <h1>Mon journal</h1>
+    <p class="muted">{% if total_count %}{{ total_count }} entrée{{ total_count|pluralize }}, écrite{{ total_count|pluralize }} à votre rythme.{% else %}Toutes vos entrées, réunies au même endroit.{% endif %}</p>
+  </div>
+  <div class="page-head-actions">
+    {% if total_count %}<a class="btn" href="{% url 'journal:export' %}"><i data-lucide="download" aria-hidden="true"></i><span class="hide-sm">Exporter</span></a>{% endif %}
+    <a class="btn btn-cta" href="{% url 'journal:entry_create' %}"><i data-lucide="plus" aria-hidden="true"></i>Nouvelle entrée</a>
+  </div>
+</header>
+
+{% if total_count %}
+<form class="toolbar" method="get" role="search" aria-label="Filtrer mon journal">
+  <div class="toolbar-search">
+    <label class="sr-only" for="filter-q">Rechercher</label>
+    <i data-lucide="search" aria-hidden="true"></i>
+    <input id="filter-q" class="input" type="search" name="q" value="{{ filters.q }}" placeholder="Un mot, un lieu, une étiquette…">
+  </div>
+  <div class="toolbar-filters">
+    <label class="sr-only" for="filter-mood">Humeur</label>
+    <select id="filter-mood" class="input select" name="humeur" data-autosubmit>
+      <option value="">Toutes les humeurs</option>
+      {% for value, label in moods %}<option value="{{ value }}" {% if filters.humeur == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <label class="sr-only" for="filter-month">Mois</label>
+    <select id="filter-month" class="input select" name="mois" data-autosubmit>
+      <option value="">Tous les mois</option>
+      {% for option in month_options %}<option value="{{ option.value }}" {% if filters.mois == option.value %}selected{% endif %}>{{ option.label }}</option>{% endfor %}
+    </select>
+    <label class="sr-only" for="filter-media">Type de contenu</label>
+    <select id="filter-media" class="input select" name="media" data-autosubmit>
+      <option value="">Tous les contenus</option>
+      <option value="photo" {% if filters.media == 'photo' %}selected{% endif %}>Avec photo</option>
+      <option value="audio" {% if filters.media == 'audio' %}selected{% endif %}>Avec note vocale</option>
+      <option value="texte" {% if filters.media == 'texte' %}selected{% endif %}>Texte seul</option>
+    </select>
+    <label class="sr-only" for="filter-order">Tri</label>
+    <select id="filter-order" class="input select" name="tri" data-autosubmit>
+      <option value="recent" {% if filters.tri == 'recent' %}selected{% endif %}>Plus récentes</option>
+      <option value="ancien" {% if filters.tri == 'ancien' %}selected{% endif %}>Plus anciennes</option>
+    </select>
+    {% if filters.jour %}<input type="hidden" name="jour" value="{{ filters.jour }}">{% endif %}
+    <button type="submit" class="btn btn-primary"><i data-lucide="list-filter" aria-hidden="true"></i>Filtrer</button>
+  </div>
+</form>
+{% if has_filters %}
+<div class="filter-summary">
+  <span class="muted small">{{ page_obj.paginator.count }} résultat{{ page_obj.paginator.count|pluralize }}</span>
+  {% if filters.jour %}<a class="chip" href="{% query jour=None page=None %}">Jour : {{ filters.jour }}<i data-lucide="x" aria-hidden="true"></i><span class="sr-only">Retirer ce filtre</span></a>{% endif %}
+  <a class="link-arrow" href="{% url 'journal:entry_list' %}"><i data-lucide="rotate-ccw" aria-hidden="true"></i>Réinitialiser les filtres</a>
+</div>
+{% endif %}
+{% endif %}
+
+{% if page_obj.object_list %}
+<div class="journal-list">
+  {% for entry in page_obj.object_list %}
+    {% ifchanged entry.entry_date.year entry.entry_date.month %}
+    <div class="month-sep"><span>{{ entry.entry_date|date:"F Y" }}</span></div>
+    {% endifchanged %}
+    {% include "partials/entry_card.html" %}
+  {% endfor %}
+</div>
+{% include "partials/pagination.html" %}
+{% elif has_filters %}
+<div class="card empty">
+  <span class="empty-icon"><i data-lucide="search-x" aria-hidden="true"></i></span>
+  <h3>Aucune entrée ne correspond</h3>
+  <p>Essayez un autre mot-clé ou retirez certains filtres.</p>
+  <a class="btn" href="{% url 'journal:entry_list' %}">Réinitialiser les filtres</a>
+</div>
+{% else %}
+<div class="card empty">
+  <span class="empty-icon"><i data-lucide="notebook-pen" aria-hidden="true"></i></span>
+  <h3>Aucune entrée pour le moment</h3>
+  <p>Votre journal se remplira au fil de vos journées. Commencez par quelques lignes ou une note vocale.</p>
+  <a class="btn btn-cta" href="{% url 'journal:entry_create' %}"><i data-lucide="plus" aria-hidden="true"></i>Écrire une entrée</a>
+</div>
+{% endif %}
+{% endblock %}

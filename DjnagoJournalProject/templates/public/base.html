@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% load static %}
+{% block styles %}<link rel="stylesheet" href="{% static 'css/public.css' %}">{% endblock %}
+{% block body_class %}public{% endblock %}
+{% block body %}
+<header class="site-header">
+  <div class="container site-header-inner">
+    {% include "partials/brand.html" with href="/" %}
+    <nav class="site-nav" id="site-nav" aria-label="Navigation principale">
+      <a href="{% url 'home' %}#fonctionnalites">Fonctionnalités</a>
+      <a href="{% url 'home' %}#fonctionnement">Comment ça marche</a>
+      <a href="{% url 'home' %}#confidentialite">Confidentialité</a>
+      <div class="site-nav-actions">
+        {% if user.is_authenticated %}
+          {% if user.is_admin %}
+          <a class="btn btn-cta" href="{% url 'backoffice:dashboard' %}"><i data-lucide="layout-dashboard" aria-hidden="true"></i>Administration</a>
+          {% else %}
+          <a class="btn btn-cta" href="{% url 'journal:dashboard' %}">Ouvrir mon espace<i data-lucide="arrow-right" aria-hidden="true"></i></a>
+          {% endif %}
+        {% else %}
+          <a class="btn btn-ghost" href="{% url 'login' %}">Se connecter</a>
+          <a class="btn btn-cta" href="{% url 'signup' %}">Créer mon journal</a>
+        {% endif %}
+      </div>
+    </nav>
+    <button class="btn btn-icon btn-ghost site-menu-toggle" type="button" data-toggle="site-nav" aria-controls="site-nav" aria-expanded="false" aria-label="Ouvrir le menu">
+      <i data-lucide="menu" aria-hidden="true"></i>
+    </button>
+  </div>
+</header>
+<main id="main">
+  {% block content %}{% endblock %}
+</main>
+<footer class="site-footer">
+  <div class="container site-footer-inner">
+    <div class="site-footer-brand">
+      {% include "partials/brand.html" with href="/" %}
+      <p class="muted small">Un journal personnel privé pour écrire, parler et garder vos souvenirs.</p>
+    </div>
+    <nav class="site-footer-links" aria-label="Liens du pied de page">
+      <div>
+        <h3>Produit</h3>
+        <a href="{% url 'home' %}#fonctionnalites">Fonctionnalités</a>
+        <a href="{% url 'home' %}#confidentialite">Confidentialité</a>
+        <a href="{% url 'home' %}#feuille-de-route">Feuille de route</a>
+      </div>
+      <div>
+        <h3>Compte</h3>
+        {% if user.is_authenticated %}
+          {% if user.is_admin %}<a href="{% url 'backoffice:dashboard' %}">Administration</a>{% else %}<a href="{% url 'journal:dashboard' %}">Mon espace</a>{% endif %}
+          <a href="{% url 'profile' %}">Mon profil</a>
+        {% else %}
+          <a href="{% url 'login' %}">Connexion</a>
+          <a href="{% url 'signup' %}">Inscription</a>
+          <a href="{% url 'password_reset' %}">Mot de passe oublié</a>
+        {% endif %}
+      </div>
+    </nav>
+  </div>
+  <div class="container site-footer-bottom">
+    <p>© {% now "Y" %} EspritHub · Projet Django</p>
+    <p>Photos : <a href="https://unsplash.com" rel="noopener" target="_blank">Unsplash</a> · Vidéos : <a href="https://mixkit.co" rel="noopener" target="_blank">Mixkit</a></p>
+  </div>
+</footer>
+{% endblock %}

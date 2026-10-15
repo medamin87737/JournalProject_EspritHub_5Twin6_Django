@@ -1,0 +1,86 @@
+{% extends "backoffice/base.html" %}
+{% load ui %}
+{% block page_title %}Comptes{% endblock %}
+{% block breadcrumb %}<span aria-current="page">Comptes</span>{% endblock %}
+{% block heading %}Comptes{% endblock %}
+{% block subheading %}<p class="bo-sub">{{ total }} compte{{ total|pluralize }} au total. Le contenu des journaux n’est pas accessible depuis cet espace.</p>{% endblock %}
+{% block actions %}
+<a class="btn btn-primary" href="{% url 'backoffice:user_create' %}"><i data-lucide="user-plus" aria-hidden="true"></i>Nouveau compte</a>
+{% endblock %}
+{% block content %}
+<section class="panel panel-flush">
+  <form class="bo-filters" method="get" role="search" aria-label="Filtrer les comptes">
+    <div class="bo-filter-search">
+      <label class="sr-only" for="f-q">Rechercher un compte</label>
+      <i data-lucide="search" aria-hidden="true"></i>
+      <input id="f-q" class="input" type="search" name="q" value="{{ filters.q }}" placeholder="Nom, identifiant ou e-mail…" data-search-shortcut>
+    </div>
+    <label class="sr-only" for="f-status">Statut</label>
+    <select id="f-status" class="input select" name="statut" data-autosubmit>
+      <option value="">Tous les statuts</option>
+      <option value="actifs" {% if filters.statut == 'actifs' %}selected{% endif %}>Actifs</option>
+      <option value="inactifs" {% if filters.statut == 'inactifs' %}selected{% endif %}>Désactivés</option>
+    </select>
+    <label class="sr-only" for="f-role">Rôle</label>
+    <select id="f-role" class="input select" name="role" data-autosubmit>
+      <option value="">Tous les rôles</option>
+      {% for value, label in roles %}<option value="{{ value }}" {% if filters.role == value %}selected{% endif %}>{{ label }}s</option>{% endfor %}
+    </select>
+    <label class="sr-only" for="f-order">Trier par</label>
+    <select id="f-order" class="input select" name="tri" data-autosubmit>
+      <option value="recent" {% if filters.tri == 'recent' %}selected{% endif %}>Plus récents</option>
+      <option value="ancien" {% if filters.tri == 'ancien' %}selected{% endif %}>Plus anciens</option>
+      <option value="nom" {% if filters.tri == 'nom' %}selected{% endif %}>Identifiant (A→Z)</option>
+      <option value="connexion" {% if filters.tri == 'connexion' %}selected{% endif %}>Dernière connexion</option>
+    </select>
+    <button type="submit" class="btn btn-primary"><i data-lucide="list-filter" aria-hidden="true"></i>Filtrer</button>
+    {% if has_filters %}<a class="btn btn-ghost" href="{% url 'backoffice:user_list' %}"><i data-lucide="rotate-ccw" aria-hidden="true"></i>Réinitialiser</a>{% endif %}
+  </form>
+
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Utilisateur</th>
+          <th scope="col">Statut</th>
+          <th scope="col">Rôle</th>
+          <th scope="col" class="num">Entrées</th>
+          <th scope="col">Inscription</th>
+          <th scope="col">Dernière connexion</th>
+          <th scope="col" class="actions-col"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for member in page_obj.object_list %}
+        <tr>
+          <td>{% include "backoffice/partials/user_cell.html" with member=member %}</td>
+          <td>{% include "backoffice/partials/status_badge.html" with member=member %}</td>
+          <td>{% include "backoffice/partials/role_badge.html" with member=member %}</td>
+          <td class="num">{{ member.entry_total }}</td>
+          <td>{{ member.date_joined|date:"j M Y" }}</td>
+          <td>{{ member.last_login|date:"j M Y, H:i"|default:"Jamais" }}</td>
+          <td class="actions-col">
+            <div class="row-actions">
+              <a class="bo-icon-btn" href="{% url 'backoffice:user_detail' member.pk %}" aria-label="Voir {{ member.username }}" title="Voir"><i data-lucide="eye" aria-hidden="true"></i></a>
+              {% if user.is_superuser or not member.is_superuser %}
+              <a class="bo-icon-btn" href="{% url 'backoffice:user_update' member.pk %}" aria-label="Modifier {{ member.username }}" title="Modifier"><i data-lucide="pencil" aria-hidden="true"></i></a>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="table-empty">
+          <div class="empty">
+            <span class="empty-icon"><i data-lucide="search-x" aria-hidden="true"></i></span>
+            <h3>Aucun compte trouvé</h3>
+            <p>{% if has_filters %}Aucun compte ne correspond à ces critères.{% else %}Aucun compte n’a encore été créé.{% endif %}</p>
+            {% if has_filters %}<a class="btn" href="{% url 'backoffice:user_list' %}">Réinitialiser les filtres</a>{% endif %}
+          </div>
+        </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="panel-foot">{% include "partials/pagination.html" %}</div>
+</section>
+{% endblock %}

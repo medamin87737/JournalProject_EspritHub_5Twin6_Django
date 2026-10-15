@@ -1,0 +1,90 @@
+{% extends "front/base.html" %}
+{% block title %}Rappels{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Ne rien oublier</span>
+    <h1>Rappels</h1>
+    <p class="muted">Planifiez vos moments d’écriture et les choses importantes. Les rappels s’affichent dans votre espace.</p>
+  </div>
+</header>
+
+<div class="reminders-layout">
+  <section aria-labelledby="pending-title">
+    <h2 id="pending-title" class="section-title">À venir <span class="badge no-dot">{{ pending|length }}</span></h2>
+    {% if pending %}
+    <ul class="reminder-list">
+      {% for reminder in pending %}
+      <li class="reminder-item{% if reminder.is_overdue %} is-overdue{% endif %}">
+        <form method="post" action="{% url 'journal:reminder_toggle' reminder.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="check-button" aria-label="Marquer « {{ reminder.title }} » comme terminé"><i data-lucide="check" aria-hidden="true"></i></button>
+        </form>
+        <div class="reminder-body">
+          <strong>{{ reminder.title }}</strong>
+          <span class="reminder-when">
+            {% if reminder.is_overdue %}<span class="badge badge-danger">En retard</span>{% endif %}
+            <i data-lucide="calendar-days" aria-hidden="true"></i>{{ reminder.remind_at|date:"l j F Y · H:i" }}
+          </span>
+          {% if reminder.note %}<p class="muted small">{{ reminder.note }}</p>{% endif %}
+        </div>
+        <div class="reminder-actions">
+          <a class="btn btn-icon btn-ghost btn-sm" href="{% url 'journal:reminder_update' reminder.pk %}" aria-label="Modifier « {{ reminder.title }} »"><i data-lucide="pencil" aria-hidden="true"></i></a>
+          <form method="post" action="{% url 'journal:reminder_delete' reminder.pk %}" data-confirm="Le rappel « {{ reminder.title }} » sera supprimé." data-confirm-title="Supprimer ce rappel ?" data-confirm-label="Supprimer">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-icon btn-ghost btn-sm" aria-label="Supprimer « {{ reminder.title }} »"><i data-lucide="trash-2" aria-hidden="true"></i></button>
+          </form>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="card empty">
+      <span class="empty-icon"><i data-lucide="alarm-clock" aria-hidden="true"></i></span>
+      <h3>Aucun rappel en attente</h3>
+      <p>Ajoutez un rappel avec le formulaire, par exemple un moment d’écriture chaque soir.</p>
+    </div>
+    {% endif %}
+
+    {% if completed %}
+    <details class="completed-block">
+      <summary>Terminés récemment ({{ completed|length }})</summary>
+      <ul class="reminder-list is-done">
+        {% for reminder in completed %}
+        <li class="reminder-item">
+          <form method="post" action="{% url 'journal:reminder_toggle' reminder.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="check-button is-checked" aria-label="Réactiver « {{ reminder.title }} »"><i data-lucide="check" aria-hidden="true"></i></button>
+          </form>
+          <div class="reminder-body">
+            <strong>{{ reminder.title }}</strong>
+            <span class="reminder-when">{{ reminder.remind_at|date:"j F Y · H:i" }}</span>
+          </div>
+          <div class="reminder-actions">
+            <form method="post" action="{% url 'journal:reminder_delete' reminder.pk %}" data-confirm="Le rappel « {{ reminder.title }} » sera supprimé." data-confirm-title="Supprimer ce rappel ?" data-confirm-label="Supprimer">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-icon btn-ghost btn-sm" aria-label="Supprimer « {{ reminder.title }} »"><i data-lucide="trash-2" aria-hidden="true"></i></button>
+            </form>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </section>
+
+  <aside>
+    <section class="card card-pad sticky-card" aria-labelledby="new-reminder-title">
+      <h2 id="new-reminder-title" class="card-title"><i data-lucide="plus" aria-hidden="true"></i>Nouveau rappel</h2>
+      {% include "partials/form_errors.html" %}
+      <form method="post" class="form-stack" data-loading novalidate>
+        {% csrf_token %}
+        {% include "partials/field.html" with field=form.title %}
+        {% include "partials/field.html" with field=form.remind_at %}
+        {% include "partials/field.html" with field=form.note %}
+        <button type="submit" class="btn btn-primary btn-block" data-loading-label="Ajout…"><span class="spinner" aria-hidden="true"></span><i data-lucide="plus" aria-hidden="true"></i><span data-label>Ajouter le rappel</span></button>
+      </form>
+    </section>
+  </aside>
+</div>
+{% endblock %}

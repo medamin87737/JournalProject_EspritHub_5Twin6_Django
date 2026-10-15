@@ -1,0 +1,82 @@
+{% extends "backoffice/base.html" %}
+{% block page_title %}Tableau de bord{% endblock %}
+{% block breadcrumb %}<span aria-current="page">Tableau de bord</span>{% endblock %}
+{% block heading %}Tableau de bord{% endblock %}
+{% block subheading %}<p class="bo-sub">Vue d’ensemble au {% now "j F Y, H:i" %}. Les journaux restent privés : seuls des indicateurs globaux sont affichés.</p>{% endblock %}
+{% block actions %}
+<a class="btn btn-primary" href="{% url 'backoffice:user_create' %}"><i data-lucide="user-plus" aria-hidden="true"></i>Nouveau compte</a>
+{% endblock %}
+{% block content %}
+<section class="kpi-grid" aria-label="Indicateurs clés">
+  <article class="kpi">
+    <div class="kpi-head"><span>Comptes</span><i data-lucide="users" aria-hidden="true"></i></div>
+    <strong>{{ kpis.users }}</strong>
+    <p>{{ kpis.active }} actif{{ kpis.active|pluralize }} · {{ kpis.admins }} administrateur{{ kpis.admins|pluralize }}</p>
+  </article>
+  <article class="kpi">
+    <div class="kpi-head"><span>Nouveaux comptes</span><i data-lucide="user-plus" aria-hidden="true"></i></div>
+    <strong>{{ kpis.new_30 }}</strong>
+    <p>sur les 30 derniers jours</p>
+  </article>
+  <article class="kpi">
+    <div class="kpi-head"><span>Entrées de journal</span><i data-lucide="notebook-pen" aria-hidden="true"></i></div>
+    <strong>{{ kpis.entries }}</strong>
+    <p>dont {{ kpis.entries_7 }} créée{{ kpis.entries_7|pluralize }} cette semaine</p>
+  </article>
+  <article class="kpi">
+    <div class="kpi-head"><span>Notes vocales</span><i data-lucide="mic" aria-hidden="true"></i></div>
+    <strong>{{ kpis.voice_notes }}</strong>
+    <p>{{ kpis.reminders }} rappel{{ kpis.reminders|pluralize }} en attente</p>
+  </article>
+</section>
+
+{% if kpis.inactive_90 %}
+<div class="alert alert-warning bo-alert" role="status">
+  <i data-lucide="triangle-alert" aria-hidden="true"></i>
+  <div class="alert-body"><strong>{{ kpis.inactive_90 }} compte{{ kpis.inactive_90|pluralize }} actif{{ kpis.inactive_90|pluralize }}</strong> sans connexion depuis plus de 90 jours (ou jamais connecté{{ kpis.inactive_90|pluralize }}).
+    <a href="{% url 'backoffice:user_list' %}?statut=actifs&amp;tri=connexion">Voir les comptes</a></div>
+</div>
+{% endif %}
+
+<div class="bo-grid-2">
+  <section class="panel" aria-labelledby="signups-title">
+    <header class="panel-head">
+      <h2 id="signups-title">Inscriptions</h2>
+      <span class="panel-meta">14 derniers jours</span>
+    </header>
+    {% include "backoffice/partials/bar_series.html" with series=signups label="inscription" %}
+  </section>
+  <section class="panel" aria-labelledby="activity-title">
+    <header class="panel-head">
+      <h2 id="activity-title">Entrées créées</h2>
+      <span class="panel-meta">14 derniers jours · volume uniquement</span>
+    </header>
+    {% include "backoffice/partials/bar_series.html" with series=activity label="entrée" %}
+  </section>
+</div>
+
+<section class="panel" aria-labelledby="recent-users-title">
+  <header class="panel-head">
+    <h2 id="recent-users-title">Derniers comptes créés</h2>
+    <a class="link-arrow" href="{% url 'backoffice:user_list' %}">Tous les comptes<i data-lucide="arrow-right" aria-hidden="true"></i></a>
+  </header>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th scope="col">Utilisateur</th><th scope="col">Statut</th><th scope="col">Rôle</th><th scope="col">Inscription</th><th scope="col">Dernière connexion</th></tr></thead>
+      <tbody>
+        {% for member in recent_users %}
+        <tr>
+          <td>{% include "backoffice/partials/user_cell.html" with member=member %}</td>
+          <td>{% include "backoffice/partials/status_badge.html" with member=member %}</td>
+          <td>{% include "backoffice/partials/role_badge.html" with member=member %}</td>
+          <td>{{ member.date_joined|date:"j M Y" }}</td>
+          <td>{{ member.last_login|date:"j M Y, H:i"|default:"Jamais" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="table-empty">Aucun compte pour le moment.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

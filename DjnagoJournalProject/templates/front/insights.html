@@ -1,0 +1,89 @@
+{% extends "front/base.html" %}
+{% block title %}Bilan{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Votre météo intérieure</span>
+    <h1>Bilan</h1>
+    <p class="muted">Des repères calculés à partir de vos propres entrées.</p>
+  </div>
+  <form method="get" class="period-switch" aria-label="Période">
+    <label class="sr-only" for="period">Période</label>
+    <select id="period" name="periode" class="input select" data-autosubmit>
+      {% for value, label in periods %}<option value="{{ value }}" {% if value == period %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <noscript><button class="btn" type="submit">Afficher</button></noscript>
+  </form>
+</header>
+
+{% if total %}
+<section class="stat-row stat-row-4" aria-label="Chiffres clés">
+  <div class="stat-tile"><span class="stat-icon"><i data-lucide="book-heart" aria-hidden="true"></i></span><div><strong>{{ total }}</strong><span>entrée{{ total|pluralize }}</span></div></div>
+  <div class="stat-tile"><span class="stat-icon is-pink"><i data-lucide="type" aria-hidden="true"></i></span><div><strong>{{ words }}</strong><span>mot{{ words|pluralize }} écrit{{ words|pluralize }}</span></div></div>
+  <div class="stat-tile"><span class="stat-icon is-cherry"><i data-lucide="mic" aria-hidden="true"></i></span><div><strong>{{ voice_notes }}</strong><span>note{{ voice_notes|pluralize }} vocale{{ voice_notes|pluralize }}</span></div></div>
+  <div class="stat-tile"><span class="stat-icon"><i data-lucide="image" aria-hidden="true"></i></span><div><strong>{{ photos }}</strong><span>photo{{ photos|pluralize }}</span></div></div>
+</section>
+
+<div class="insights-grid">
+  <section class="card card-pad" aria-labelledby="moods-title">
+    <h2 id="moods-title" class="card-title">Répartition des humeurs</h2>
+    {% if mood_rows %}
+    <div class="donut-wrap">
+      <div class="donut" style="background: conic-gradient({{ mood_gradient }});" role="img" aria-label="Répartition des humeurs sur {{ mood_total }} entrée{{ mood_total|pluralize }}">
+        <div class="donut-center"><strong>{{ mood_total }}</strong><small>avec humeur</small></div>
+      </div>
+      <ul class="legend">
+        {% for row in mood_rows %}
+        <li><span class="mood mood-{{ row.key }}">{{ row.label }}</span><b>{{ row.percent }}&nbsp;%</b><small class="muted">{{ row.count }}</small></li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% else %}
+    <p class="muted small">Aucune humeur renseignée sur cette période. Choisissez une humeur en écrivant vos entrées.</p>
+    {% endif %}
+  </section>
+
+  <section class="card card-pad" aria-labelledby="days-title">
+    <h2 id="days-title" class="card-title">Vos jours d’écriture</h2>
+    <div class="bar-chart" role="img" aria-label="Nombre d’entrées par jour de la semaine">
+      {% for bar in weekday_bars %}
+      <div class="bar-col">
+        <span class="bar-value">{{ bar.count }}</span>
+        <span class="bar-track"><i style="height: {{ bar.height }}%"></i></span>
+        <span class="bar-label">{{ bar.label }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="card card-pad" aria-labelledby="tags-title">
+    <h2 id="tags-title" class="card-title">Étiquettes fréquentes</h2>
+    {% if top_tags %}
+    <div class="chip-row">
+      {% for tag, count in top_tags %}<a class="chip" href="{% url 'journal:entry_list' %}?q={{ tag|urlencode }}">#{{ tag }} <span class="muted">· {{ count }}</span></a>{% endfor %}
+    </div>
+    {% else %}
+    <p class="muted small">Ajoutez des étiquettes à vos entrées pour voir vos thèmes récurrents.</p>
+    {% endif %}
+  </section>
+
+  <section class="card card-pad" aria-labelledby="places-title">
+    <h2 id="places-title" class="card-title">Lieux principaux</h2>
+    {% if top_places %}
+    <ol class="rank-list">
+      {% for place, count in top_places %}<li><span>{{ place }}</span><span class="badge no-dot">{{ count }}</span></li>{% endfor %}
+    </ol>
+    {% else %}
+    <p class="muted small">Aucun lieu renseigné sur cette période.</p>
+    {% endif %}
+  </section>
+</div>
+{% else %}
+<div class="card empty">
+  <span class="empty-icon"><i data-lucide="chart-column" aria-hidden="true"></i></span>
+  <h3>Pas encore de données sur cette période</h3>
+  <p>Votre bilan se construit à partir de vos entrées : humeurs, jours d’écriture, étiquettes et lieux.</p>
+  <a class="btn btn-cta" href="{% url 'journal:entry_create' %}"><i data-lucide="plus" aria-hidden="true"></i>Écrire une entrée</a>
+</div>
+{% endif %}
+{% endblock %}

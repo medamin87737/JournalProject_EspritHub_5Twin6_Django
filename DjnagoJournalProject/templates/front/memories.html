@@ -1,0 +1,90 @@
+{% extends "front/base.html" %}
+{% block title %}Souvenirs{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Votre mémoire visuelle</span>
+    <h1>Souvenirs</h1>
+    <p class="muted">Les images, les lieux et les voix qui accompagnent vos journées.</p>
+  </div>
+  <a class="btn btn-cta" href="{% url 'journal:entry_create' %}#champ-photo"><i data-lucide="image-plus" aria-hidden="true"></i>Ajouter un souvenir</a>
+</header>
+
+{% if featured %}
+<a class="memory-hero" href="{{ featured.get_absolute_url }}">
+  <img src="{% url 'journal:entry_media' featured.pk 'photo' %}" alt="">
+  <div class="memory-hero-copy">
+    <span class="eyebrow eyebrow-pink"><i data-lucide="sparkles" aria-hidden="true"></i>{% if featured_is_anniversary %}Ce jour-là, en {{ featured.entry_date|date:"Y" }}{% else %}Dernier souvenir en image{% endif %}</span>
+    <h2>{{ featured.title }}</h2>
+    <p>{{ featured.entry_date|date:"j F Y" }}{% if featured.location %} · {{ featured.location }}{% endif %}</p>
+    <span class="memory-hero-link">Revivre ce moment<i data-lucide="arrow-right" aria-hidden="true"></i></span>
+  </div>
+</a>
+{% else %}
+<section class="memory-intro">
+  <img src="{{ STOCK.family }}" alt="Une famille réunie dans un parc au coucher du soleil" loading="lazy">
+  <div class="memory-intro-copy">
+    <span class="eyebrow">Galerie</span>
+    <h2>Vos photos apparaîtront ici</h2>
+    <p class="muted">Ajoutez une photo à une entrée : elle rejoindra votre galerie, et les souvenirs du même jour les années précédentes seront mis en avant.</p>
+    <a class="btn btn-primary" href="{% url 'journal:entry_create' %}#champ-photo"><i data-lucide="image-plus" aria-hidden="true"></i>Ajouter une première photo</a>
+  </div>
+</section>
+{% endif %}
+
+{% if page_obj.object_list %}
+<section aria-labelledby="gallery-title">
+  <div class="section-bar">
+    <div>
+      <h2 id="gallery-title" class="section-title">Galerie</h2>
+      <p class="muted small">{{ photo_count }} photo{{ photo_count|pluralize }}</p>
+    </div>
+  </div>
+  <div class="gallery">
+    {% for entry in page_obj.object_list %}
+    <a class="gallery-item" href="{{ entry.get_absolute_url }}">
+      <img src="{% url 'journal:entry_media' entry.pk 'photo' %}" alt="" loading="lazy">
+      <span class="gallery-caption"><strong>{{ entry.title }}</strong><small>{{ entry.entry_date|date:"j M Y" }}</small></span>
+    </a>
+    {% endfor %}
+  </div>
+  {% include "partials/pagination.html" %}
+</section>
+{% endif %}
+
+<div class="memories-columns">
+  <section class="card card-pad" aria-labelledby="places-title">
+    <div class="card-head">
+      <h2 id="places-title" class="card-title"><i data-lucide="map-pin" aria-hidden="true"></i>Lieux qui reviennent</h2>
+    </div>
+    {% if places %}
+    <ul class="place-list">
+      {% for place in places %}
+      <li><a href="{% url 'journal:entry_list' %}?q={{ place.location|urlencode }}"><span>{{ place.location }}</span><span class="badge no-dot">{{ place.total }} entrée{{ place.total|pluralize }}</span></a></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted small">Indiquez un lieu dans vos entrées pour retrouver ici les endroits qui comptent.</p>
+    {% endif %}
+  </section>
+
+  <section class="card card-pad" aria-labelledby="voices-title">
+    <div class="card-head">
+      <h2 id="voices-title" class="card-title"><i data-lucide="mic" aria-hidden="true"></i>Notes vocales récentes</h2>
+      {% if voice_entries %}<a class="link-arrow" href="{% url 'journal:entry_list' %}?media=audio">Tout voir</a>{% endif %}
+    </div>
+    {% if voice_entries %}
+    <ul class="voice-list">
+      {% for entry in voice_entries %}
+      <li>
+        <div class="voice-list-head"><a href="{{ entry.get_absolute_url }}"><strong>{{ entry.title }}</strong></a><small class="muted">{{ entry.entry_date|date:"j M Y" }}</small></div>
+        <audio controls preload="none" src="{% url 'journal:entry_media' entry.pk 'audio' %}"></audio>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted small">Aucune note vocale pour l’instant. Enregistrez-en une depuis le formulaire d’entrée.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

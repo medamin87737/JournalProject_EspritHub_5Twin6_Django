@@ -1,0 +1,62 @@
+/* ========== Authentication pages ========== */
+.auth-shell { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); min-height: 100vh; }
+
+.auth-visual { position: relative; overflow: hidden; background: var(--cobalt-900); color: #fff; }
+.auth-visual > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.auth-visual::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(160deg, rgba(2, 18, 238, .55) 0%, rgba(7, 12, 74, .9) 75%);
+}
+.auth-visual-content {
+  position: relative; z-index: 1; height: 100%;
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding: var(--sp-10);
+}
+.auth-visual .brand, .auth-visual .brand:hover { color: #fff; }
+.auth-visual-copy { display: grid; gap: var(--sp-5); max-width: 460px; }
+.eyebrow-pink { color: var(--pink); }
+.auth-quote { font-family: var(--font-display); font-size: clamp(1.5rem, 2.4vw, 2.1rem); line-height: 1.2; text-transform: uppercase; }
+.auth-points { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); font-size: var(--fs-sm); color: rgba(255, 255, 255, .88); }
+.auth-points li { display: flex; align-items: center; gap: var(--sp-3); }
+.auth-points [data-lucide], .auth-points .lucide { color: var(--pink); }
+
+.auth-main { display: flex; flex-direction: column; padding: var(--sp-6) var(--sp-8); background: var(--sand); }
+.auth-top { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-4); }
+.auth-mobile-brand { display: none; margin-right: auto; }
+.auth-panel {
+  width: min(460px, 100%); margin: auto; padding: var(--sp-10) var(--sp-8);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: var(--shadow-md);
+}
+.auth-head { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-6); }
+.auth-head h1 { font-size: var(--fs-2xl); }
+.auth-icon {
+  width: 48px; height: 48px; display: grid; place-items: center; margin-bottom: var(--sp-2);
+  border-radius: var(--r-md); background: var(--pink-100); color: var(--cherry);
+}
+.field-with-link { display: grid; gap: var(--sp-2); }
+.field-with-link > a { justify-self: end; font-weight: 700; }
+.auth-switch { margin-top: var(--sp-6); text-align: center; font-size: var(--fs-sm); color: var(--text-muted); }
+.auth-switch a { font-weight: 700; display: inline-flex; align-items: center; gap: 4px; }
+.auth-legal { text-align: center; font-size: var(--fs-xs); color: var(--text-soft); margin-top: var(--sp-6); }
+
+.auth-state { display: grid; justify-items: center; text-align: center; gap: var(--sp-4); }
+.auth-state h1 { font-size: var(--fs-2xl); }
+.auth-state .alert { text-align: left; width: 100%; }
+.auth-state-icon {
+  width: 64px; height: 64px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--cobalt-50); color: var(--cobalt);
+}
+.auth-state-icon [data-lucide], .auth-state-icon .lucide { width: 28px; height: 28px; }
+.auth-state-icon.is-success { background: var(--success-bg); color: var(--success); }
+.auth-state-icon.is-error { background: var(--danger-bg); color: var(--danger); }
+
+@media (max-width: 960px) {
+  .auth-shell { grid-template-columns: 1fr; }
+  .auth-visual { display: none; }
+  .auth-mobile-brand { display: block; }
+  .auth-top { justify-content: space-between; }
+}
+@media (max-width: 520px) {
+  .auth-main { padding: var(--sp-4); }
+  .auth-panel { padding: var(--sp-6) var(--sp-5); border-radius: var(--r-lg); }
+}

@@ -1,0 +1,66 @@
+{% extends "front/base.html" %}
+{% block title %}{{ entry.title }}{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Fil d’Ariane">
+  <a href="{% url 'journal:entry_list' %}"><i data-lucide="arrow-left" aria-hidden="true"></i>Mon journal</a>
+</nav>
+
+<article class="entry-view">
+  <header class="entry-view-head">
+    <div class="entry-view-meta">
+      <span class="eyebrow">{{ entry.entry_date|date:"l j F Y" }}</span>
+      <h1>{{ entry.title }}</h1>
+      <div class="entry-meta">
+        {% if entry.mood %}<span class="mood mood-{{ entry.mood }}">{{ entry.get_mood_display }}</span>{% endif %}
+        {% if entry.location %}<span><i data-lucide="map-pin" aria-hidden="true"></i>{{ entry.location }}</span>{% endif %}
+        {% if entry.content %}<span><i data-lucide="clock-3" aria-hidden="true"></i>{{ entry.reading_minutes }} min de lecture</span>{% endif %}
+        <span><i data-lucide="lock-keyhole" aria-hidden="true"></i>Privée</span>
+      </div>
+    </div>
+    <div class="entry-view-actions">
+      <a class="btn" href="{% url 'journal:entry_update' entry.pk %}"><i data-lucide="pencil" aria-hidden="true"></i>Modifier</a>
+      <form method="post" action="{% url 'journal:entry_delete' entry.pk %}" data-confirm="L’entrée « {{ entry.title }} » et ses médias seront supprimés définitivement." data-confirm-title="Supprimer cette entrée ?" data-confirm-label="Supprimer">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-danger"><i data-lucide="trash-2" aria-hidden="true"></i><span class="hide-sm">Supprimer</span></button>
+      </form>
+    </div>
+  </header>
+
+  {% if entry.photo %}
+  <figure class="entry-view-photo">
+    <img src="{% url 'journal:entry_media' entry.pk 'photo' %}" alt="Photo associée à « {{ entry.title }} »">
+  </figure>
+  {% endif %}
+
+  {% if entry.audio %}
+  <section class="audio-card" aria-label="Note vocale">
+    <span class="audio-card-icon"><i data-lucide="mic" aria-hidden="true"></i></span>
+    <div>
+      <strong>Note vocale</strong>
+      <audio controls preload="metadata" src="{% url 'journal:entry_media' entry.pk 'audio' %}">Votre navigateur ne peut pas lire ce fichier audio.</audio>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if entry.content %}
+  <div class="entry-view-text" dir="auto">{{ entry.content|linebreaks }}</div>
+  {% endif %}
+
+  {% if entry.tag_list %}
+  <div class="chip-row entry-view-tags">
+    {% for tag in entry.tag_list %}<a class="chip" href="{% url 'journal:entry_list' %}?q={{ tag|urlencode }}">#{{ tag }}</a>{% endfor %}
+  </div>
+  {% endif %}
+
+  <footer class="entry-view-foot">
+    <p class="muted small">Créée le {{ entry.created_at|date:"j F Y à H:i" }}{% if entry.updated_at|date:"YmdHi" != entry.created_at|date:"YmdHi" %} · modifiée le {{ entry.updated_at|date:"j F Y à H:i" }}{% endif %}</p>
+  </footer>
+</article>
+
+{% if older or newer %}
+<nav class="entry-pager" aria-label="Entrées voisines">
+  {% if older %}<a class="entry-pager-link" href="{{ older.get_absolute_url }}"><small><i data-lucide="arrow-left" aria-hidden="true"></i>Entrée précédente</small><strong>{{ older.title }}</strong></a>{% else %}<span></span>{% endif %}
+  {% if newer %}<a class="entry-pager-link is-next" href="{{ newer.get_absolute_url }}"><small>Entrée suivante<i data-lucide="arrow-right" aria-hidden="true"></i></small><strong>{{ newer.title }}</strong></a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

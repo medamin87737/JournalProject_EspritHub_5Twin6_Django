@@ -1,0 +1,27 @@
+{% extends "accounts/base_auth.html" %}
+{% block title %}Inscription{% endblock %}
+{% block visual_image %}{{ STOCK.friends }}{% endblock %}
+{% block visual_eyebrow %}Bienvenue{% endblock %}
+{% block visual_quote %}Les petits moments d’aujourd’hui sont les grands souvenirs de demain.{% endblock %}
+{% block panel %}
+<header class="auth-head">
+  <span class="auth-icon"><i data-lucide="user-plus" aria-hidden="true"></i></span>
+  <h1>Créer mon journal</h1>
+  <p class="muted">Quelques informations suffisent. Votre journal est privé dès le départ.</p>
+</header>
+{% include "partials/form_errors.html" %}
+<form method="post" class="form-stack" data-loading novalidate>
+  {% csrf_token %}
+  <div class="form-grid">
+    {% include "partials/field.html" with field=form.first_name icon="smile" %}
+    {% include "partials/field.html" with field=form.username icon="at-sign" %}
+    {% include "partials/field.html" with field=form.email icon="mail" extra_class="span-2" %}
+    {% include "partials/field.html" with field=form.password1 icon="key-round" toggle=True extra_class="span-2" %}
+    {% include "partials/field.html" with field=form.password2 icon="key-round" toggle=True extra_class="span-2" %}
+  </div>
+  <button type="submit" class="btn btn-cta btn-lg btn-block" data-loading-label="Création du compte…">
+    <span class="spinner" aria-hidden="true"></span><i data-lucide="sparkles" aria-hidden="true"></i><span data-label>Créer mon compte</span>
+  </button>
+</form>
+<p class="auth-switch">Déjà inscrit ? <a href="{% url 'login' %}">Se connecter</a></p>
+{% endblock %}

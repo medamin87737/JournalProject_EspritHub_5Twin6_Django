@@ -1,0 +1,22 @@
+from django.urls import path
+
+from . import views
+
+app_name = 'journal'
+
+urlpatterns = [
+    path('', views.dashboard, name='dashboard'),
+    path('journal/', views.entry_list, name='entry_list'),
+    path('journal/nouvelle/', views.entry_create, name='entry_create'),
+    path('journal/exporter/', views.export_entries, name='export'),
+    path('journal/<oid:pk>/', views.entry_detail, name='entry_detail'),
+    path('journal/<oid:pk>/modifier/', views.entry_update, name='entry_update'),
+    path('journal/<oid:pk>/supprimer/', views.entry_delete, name='entry_delete'),
+    path('journal/<oid:pk>/media/<str:kind>/', views.entry_media, name='entry_media'),
+    path('souvenirs/', views.memories, name='memories'),
+    path('bilan/', views.insights, name='insights'),
+    path('rappels/', views.reminder_list, name='reminders'),
+    path('rappels/<oid:pk>/modifier/', views.reminder_update, name='reminder_update'),
+    path('rappels/<oid:pk>/basculer/', views.reminder_toggle, name='reminder_toggle'),
+    path('rappels/<oid:pk>/supprimer/', views.reminder_delete, name='reminder_delete'),
+]

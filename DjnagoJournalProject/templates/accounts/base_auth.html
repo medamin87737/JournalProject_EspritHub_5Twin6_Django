@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% load static %}
+{% block styles %}<link rel="stylesheet" href="{% static 'css/auth.css' %}">{% endblock %}
+{% block body_class %}auth{% endblock %}
+{% block body %}
+<div class="auth-shell">
+  <aside class="auth-visual" aria-hidden="true">
+    <img src="{% block visual_image %}{{ STOCK.journal_desk }}{% endblock %}" alt="">
+    <div class="auth-visual-content">
+      {% include "partials/brand.html" with href="/" %}
+      <div class="auth-visual-copy">
+        <span class="eyebrow eyebrow-pink">{% block visual_eyebrow %}Journal personnel privé{% endblock %}</span>
+        <p class="auth-quote">{% block visual_quote %}Écrire, c’est déposer une trace de soi dans le temps.{% endblock %}</p>
+        <ul class="auth-points">
+          <li><i data-lucide="lock-keyhole"></i>Vos entrées ne sont visibles que par vous</li>
+          <li><i data-lucide="mic"></i>Texte, voix et photos au même endroit</li>
+          <li><i data-lucide="download"></i>Exportez vos données quand vous voulez</li>
+        </ul>
+      </div>
+    </div>
+  </aside>
+  <main class="auth-main" id="main">
+    <div class="auth-top">
+      <div class="auth-mobile-brand">{% include "partials/brand.html" with href="/" %}</div>
+      <a class="btn btn-ghost btn-sm" href="{% url 'home' %}"><i data-lucide="arrow-left" aria-hidden="true"></i>Retour à l’accueil</a>
+    </div>
+    <div class="auth-panel">
+      {% include "partials/messages.html" %}
+      {% block panel %}{% endblock %}
+    </div>
+    <p class="auth-legal">© {% now "Y" %} EspritHub · Connexion sécurisée</p>
+  </main>
+</div>
+{% endblock %}

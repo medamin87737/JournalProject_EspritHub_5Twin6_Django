@@ -1,0 +1,47 @@
+{% extends "backoffice/base.html" %}
+{% load ui %}
+{% block page_title %}Mon profil{% endblock %}
+{% block breadcrumb %}<span aria-current="page">Mon profil</span>{% endblock %}
+{% block heading %}Mon profil{% endblock %}
+{% block subheading %}<p class="bo-sub">@{{ user.username }} · administrateur depuis {{ user.date_joined|date:"F Y" }}</p>{% endblock %}
+{% block actions %}
+<a class="btn" href="{% url 'password_change' %}"><i data-lucide="key-round" aria-hidden="true"></i>Mot de passe</a>
+{% endblock %}
+{% block content %}
+<div class="bo-detail">
+  <div class="bo-detail-main">
+    <section class="panel" aria-labelledby="info-title">
+      <header class="panel-head"><h2 id="info-title">Informations personnelles</h2></header>
+      {% include "partials/form_errors.html" %}
+      <form method="post" class="form-stack" data-guard data-loading novalidate>
+        {% csrf_token %}
+        <div class="form-grid">
+          {% include "partials/field.html" with field=form.first_name %}
+          {% include "partials/field.html" with field=form.last_name %}
+          {% include "partials/field.html" with field=form.email icon="mail" extra_class="span-2" %}
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary" data-loading-label="Enregistrement…"><span class="spinner" aria-hidden="true"></span><i data-lucide="check" aria-hidden="true"></i><span data-label>Enregistrer</span></button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <aside class="bo-detail-side">
+    <section class="panel" aria-labelledby="access-title">
+      <header class="panel-head"><h2 id="access-title">Mon accès</h2></header>
+      <ul class="access-list">
+        <li><span>Rôle</span>{% include "backoffice/partials/role_badge.html" with member=user %}</li>
+        <li><span>Dernière connexion</span><strong>{{ user.last_login|date:"j M Y, H:i"|default:"—" }}</strong></li>
+      </ul>
+    </section>
+    <section class="panel" aria-labelledby="session-title">
+      <header class="panel-head"><h2 id="session-title">Session</h2></header>
+      <form method="post" action="{% url 'logout' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-danger btn-block"><i data-lucide="log-out" aria-hidden="true"></i>Se déconnecter</button>
+      </form>
+    </section>
+  </aside>
+</div>
+{% endblock %}

@@ -1,0 +1,77 @@
+{% extends "backoffice/base.html" %}
+{% load ui %}
+{% block page_title %}{{ target.username }}{% endblock %}
+{% block breadcrumb %}<a href="{% url 'backoffice:user_list' %}">Comptes</a><span aria-current="page">{{ target.username }}</span>{% endblock %}
+{% block heading %}{{ target.get_full_name|default:target.username }}{% endblock %}
+{% block subheading %}<p class="bo-sub">@{{ target.username }}{% if target == user %} · c’est votre compte{% endif %}</p>{% endblock %}
+{% block actions %}
+{% if can_manage %}
+  <a class="btn" href="{% url 'backoffice:user_set_password' target.pk %}"><i data-lucide="key-round" aria-hidden="true"></i>Mot de passe</a>
+  <a class="btn btn-primary" href="{% url 'backoffice:user_update' target.pk %}"><i data-lucide="pencil" aria-hidden="true"></i>Modifier</a>
+{% endif %}
+{% endblock %}
+{% block content %}
+<div class="bo-detail">
+  <div class="bo-detail-main">
+    <section class="panel" aria-labelledby="identity-title">
+      <header class="panel-head"><h2 id="identity-title">Identité</h2></header>
+      <dl class="desc-list">
+        <div><dt>Nom complet</dt><dd>{{ target.get_full_name|default:"Non renseigné" }}</dd></div>
+        <div><dt>Identifiant</dt><dd>@{{ target.username }}</dd></div>
+        <div><dt>E-mail</dt><dd>{% if target.email %}<a href="mailto:{{ target.email }}">{{ target.email }}</a>{% else %}Non renseigné{% endif %}</dd></div>
+        <div><dt>Inscription</dt><dd>{{ target.date_joined|date:"j F Y à H:i" }}</dd></div>
+        <div><dt>Dernière connexion</dt><dd>{{ target.last_login|date:"j F Y à H:i"|default:"Jamais connecté" }}</dd></div>
+      </dl>
+    </section>
+
+    <section class="panel" aria-labelledby="activity-title">
+      <header class="panel-head">
+        <h2 id="activity-title">Activité</h2>
+        <span class="panel-meta"><i data-lucide="eye-off" aria-hidden="true"></i>Volumes uniquement, contenu privé</span>
+      </header>
+      <div class="mini-kpis">
+        <div><strong>{{ activity.entries }}</strong><span>entrée{{ activity.entries|pluralize }}</span></div>
+        <div><strong>{{ activity.voice_notes }}</strong><span>note{{ activity.voice_notes|pluralize }} vocale{{ activity.voice_notes|pluralize }}</span></div>
+        <div><strong>{{ activity.photos }}</strong><span>photo{{ activity.photos|pluralize }}</span></div>
+        <div><strong>{{ activity.reminders }}</strong><span>rappel{{ activity.reminders|pluralize }} actif{{ activity.reminders|pluralize }}</span></div>
+      </div>
+      <p class="panel-note">Dernière entrée : {{ activity.last_entry|date:"j F Y à H:i"|default:"aucune" }}</p>
+    </section>
+  </div>
+
+  <aside class="bo-detail-side">
+    <section class="panel" aria-labelledby="access-title">
+      <header class="panel-head"><h2 id="access-title">Accès</h2></header>
+      <ul class="access-list">
+        <li><span>Statut</span>{% include "backoffice/partials/status_badge.html" with member=target %}</li>
+        <li><span>Rôle</span>{% include "backoffice/partials/role_badge.html" with member=target %}</li>
+        <li><span>Espace de gestion</span><strong>{% if target.is_admin %}Autorisé{% else %}Non{% endif %}</strong></li>
+      </ul>
+      {% if can_manage and target != user and not target.is_superuser %}
+      <form class="role-switch" method="post" action="{% url 'backoffice:user_set_role' target.pk %}"
+            data-confirm="{% if target.is_admin %}{{ target.username }} perdra l’accès à l’espace de gestion.{% else %}{{ target.username }} pourra gérer tous les comptes utilisateurs. Le contenu des journaux reste privé.{% endif %}"
+            data-confirm-title="{% if target.is_admin %}Repasser en utilisateur ?{% else %}Promouvoir administrateur ?{% endif %}"
+            data-confirm-label="Confirmer">
+        {% csrf_token %}
+        <input type="hidden" name="role" value="{% if target.is_admin %}user{% else %}admin{% endif %}">
+        <button type="submit" class="btn btn-soft btn-block">{% if target.is_admin %}<i data-lucide="user-round" aria-hidden="true"></i>Repasser en utilisateur{% else %}<i data-lucide="shield-check" aria-hidden="true"></i>Promouvoir administrateur{% endif %}</button>
+      </form>
+      {% endif %}
+    </section>
+
+    {% if can_manage and target != user %}
+    <section class="panel panel-danger" aria-labelledby="danger-title">
+      <header class="panel-head"><h2 id="danger-title">Actions sensibles</h2></header>
+      <form method="post" action="{% url 'backoffice:user_toggle_active' target.pk %}"
+            data-confirm="{% if target.is_active %}{{ target.username }} ne pourra plus se connecter. Ses données sont conservées.{% else %}{{ target.username }} pourra de nouveau se connecter.{% endif %}"
+            data-confirm-title="{% if target.is_active %}Désactiver ce compte ?{% else %}Réactiver ce compte ?{% endif %}"
+            data-confirm-label="{% if target.is_active %}Désactiver{% else %}Réactiver{% endif %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-block">{% if target.is_active %}<i data-lucide="user-x" aria-hidden="true"></i>Désactiver le compte{% else %}<i data-lucide="user-check" aria-hidden="true"></i>Réactiver le compte{% endif %}</button>
+      </form>
+      <a class="btn btn-danger btn-block" href="{% url 'backoffice:user_delete' target.pk %}"><i data-lucide="trash-2" aria-hidden="true"></i>Supprimer le compte</a>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

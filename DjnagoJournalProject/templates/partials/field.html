@@ -1,0 +1,27 @@
+{% with widget_type=field.field.widget.input_type %}
+<div class="field{% if field.errors %} has-error{% endif %}{% if extra_class %} {{ extra_class }}{% endif %}">
+  {% if widget_type == 'checkbox' and not field.field.widget.allow_multiple_selected %}
+    <label class="check-label" for="{{ field.id_for_label }}">{{ field }}<span><strong>{{ field.label }}</strong>{% if field.help_text %}<br><span class="help">{{ field.help_text }}</span>{% endif %}</span></label>
+  {% else %}
+    {% if widget_type == 'checkbox' or widget_type == 'radio' %}
+      <span class="field-label" id="{{ field.auto_id }}_label">{{ field.label }}{% if field.field.required %} <span class="req" aria-hidden="true">*</span>{% endif %}</span>
+      <div class="check-list" role="group" aria-labelledby="{{ field.auto_id }}_label">{{ field }}</div>
+    {% else %}
+      <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="req" aria-hidden="true">*</span>{% endif %}</label>
+      {% if icon %}
+      <div class="input-group{% if toggle %} has-toggle{% endif %}">
+        <i data-lucide="{{ icon }}" aria-hidden="true"></i>
+        {{ field }}
+        {% if toggle %}<button type="button" class="toggle-visibility" data-password-toggle aria-label="Afficher le mot de passe" aria-pressed="false"><i data-lucide="eye" aria-hidden="true"></i></button>{% endif %}
+      </div>
+      {% else %}
+        {{ field }}
+      {% endif %}
+    {% endif %}
+    {% if field.help_text %}<div class="help">{{ field.help_text|safe }}</div>{% endif %}
+  {% endif %}
+  {% for error in field.errors %}
+    <p class="field-error" role="alert"><i data-lucide="circle-alert" aria-hidden="true"></i>{{ error }}</p>
+  {% endfor %}
+</div>
+{% endwith %}

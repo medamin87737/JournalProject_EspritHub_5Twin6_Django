@@ -1,0 +1,174 @@
+{% extends "public/base.html" %}
+{% block title %}Votre journal personnel privé{% endblock %}
+{% block content %}
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero-media">
+    <video class="hero-video" autoplay muted loop playsinline preload="metadata" poster="{{ STOCK.writing }}" aria-hidden="true">
+      <source src="{{ STOCK.hero_video }}" type="video/mp4" media="(min-width: 700px)">
+      <source src="{{ STOCK.hero_video_small }}" type="video/mp4">
+    </video>
+  </div>
+  <div class="container hero-inner">
+    <div class="hero-copy">
+      <span class="eyebrow eyebrow-light"><i data-lucide="lock-keyhole" aria-hidden="true"></i>Journal personnel privé</span>
+      <h1 id="hero-title">Gardez ce qui compte, <span>à votre rythme.</span></h1>
+      <p class="hero-lead">Écrivez, enregistrez votre voix, ajoutez une photo. EspritHub rassemble vos journées dans un espace calme, organisé et visible par vous seul.</p>
+      <div class="hero-actions">
+        {% if user.is_admin %}
+          <a class="btn btn-cta btn-lg" href="{% url 'backoffice:dashboard' %}"><i data-lucide="layout-dashboard" aria-hidden="true"></i>Ouvrir l’administration</a>
+        {% elif user.is_authenticated %}
+          <a class="btn btn-cta btn-lg" href="{% url 'journal:entry_create' %}"><i data-lucide="pen-line" aria-hidden="true"></i>Écrire une entrée</a>
+          <a class="btn btn-light btn-lg" href="{% url 'journal:dashboard' %}">Ouvrir mon espace</a>
+        {% else %}
+          <a class="btn btn-cta btn-lg" href="{% url 'signup' %}">Créer mon journal gratuitement<i data-lucide="arrow-right" aria-hidden="true"></i></a>
+          <a class="btn btn-light btn-lg" href="{% url 'login' %}">J’ai déjà un compte</a>
+        {% endif %}
+      </div>
+      <ul class="hero-points">
+        <li><i data-lucide="shield-check" aria-hidden="true"></i>Privé par défaut</li>
+        <li><i data-lucide="mic" aria-hidden="true"></i>Voix &amp; dictée</li>
+        <li><i data-lucide="download" aria-hidden="true"></i>Export de vos données</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="fonctionnalites" aria-labelledby="features-title">
+  <div class="container">
+    <header class="section-head">
+      <span class="eyebrow">Fonctionnalités</span>
+      <h2 id="features-title">Un journal complet, sans complication</h2>
+      <p class="lead">Tout ce qu’il faut pour raconter une journée, la retrouver et la revivre.</p>
+    </header>
+    <div class="bento">
+      <article class="bento-card bento-photo bento-wide">
+        <img src="{{ STOCK.writing }}" alt="Une main écrit dans un carnet ouvert sur un bureau" loading="lazy">
+        <div class="bento-overlay">
+          <span class="feature-icon feature-icon-light"><i data-lucide="pen-line" aria-hidden="true"></i></span>
+          <h3>Écrire librement</h3>
+          <p>Un titre, un texte, une date, un lieu et des étiquettes. L’écriture s’adapte aussi à l’arabe et aux textes de droite à gauche.</p>
+        </div>
+      </article>
+      <article class="bento-card">
+        <span class="feature-icon"><i data-lucide="mic" aria-hidden="true"></i></span>
+        <h3>Notes vocales et dictée</h3>
+        <p>Enregistrez votre voix depuis le navigateur. Sur les navigateurs compatibles, la dictée transcrit vos paroles directement dans le texte.</p>
+      </article>
+      <article class="bento-card">
+        <span class="feature-icon feature-icon-pink"><i data-lucide="smile" aria-hidden="true"></i></span>
+        <h3>Humeur du jour</h3>
+        <p>Associez une humeur à chaque entrée, de « Rayonnant » à « Difficile », pour suivre votre météo intérieure.</p>
+      </article>
+      <article class="bento-card bento-photo">
+        <img src="{{ STOCK.picnic }}" alt="Un pique-nique partagé en plein air" loading="lazy">
+        <div class="bento-overlay">
+          <span class="feature-icon feature-icon-light"><i data-lucide="image" aria-hidden="true"></i></span>
+          <h3>Souvenirs en images</h3>
+          <p>Ajoutez une photo et retrouvez-la dans une galerie, avec les souvenirs du même jour les années précédentes.</p>
+        </div>
+      </article>
+      <article class="bento-card">
+        <span class="feature-icon"><i data-lucide="chart-column" aria-hidden="true"></i></span>
+        <h3>Bilan personnel</h3>
+        <p>Répartition des humeurs, jours d’écriture, étiquettes et lieux les plus fréquents, calculés à partir de vos entrées.</p>
+      </article>
+      <article class="bento-card">
+        <span class="feature-icon feature-icon-pink"><i data-lucide="alarm-clock" aria-hidden="true"></i></span>
+        <h3>Rappels</h3>
+        <p>Planifiez vos moments d’écriture ou les choses à ne pas oublier, et suivez-les depuis votre tableau de bord.</p>
+      </article>
+      <article class="bento-card bento-wide bento-search">
+        <div>
+          <span class="feature-icon"><i data-lucide="search" aria-hidden="true"></i></span>
+          <h3>Retrouver n’importe quel moment</h3>
+          <p>Recherchez un mot, un lieu ou une étiquette, puis filtrez par humeur, par mois ou par type de média.</p>
+        </div>
+        <div class="search-demo" aria-hidden="true">
+          <span><i data-lucide="search"></i>Sidi Bou Saïd</span>
+          <span class="chip">#famille</span><span class="chip">#voyage</span><span class="mood mood-heureux">Heureux</span>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section section-white" id="fonctionnement" aria-labelledby="steps-title">
+  <div class="container">
+    <header class="section-head">
+      <span class="eyebrow">Comment ça marche</span>
+      <h2 id="steps-title">Trois gestes pour commencer</h2>
+    </header>
+    <ol class="steps">
+      <li>
+        <span class="step-number">01</span>
+        <h3>Créez votre compte</h3>
+        <p>Un prénom, un identifiant, une adresse e-mail et un mot de passe. Votre journal est prêt immédiatement.</p>
+      </li>
+      <li>
+        <span class="step-number">02</span>
+        <h3>Racontez votre journée</h3>
+        <p>Écrivez, parlez ou ajoutez une photo. Choisissez une humeur et quelques étiquettes si vous le souhaitez.</p>
+      </li>
+      <li>
+        <span class="step-number">03</span>
+        <h3>Revivez vos souvenirs</h3>
+        <p>Parcourez votre journal, votre galerie et votre bilan. Exportez vos entrées à tout moment.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="section" id="confidentialite" aria-labelledby="privacy-title">
+  <div class="container privacy">
+    <div class="privacy-media">
+      <video autoplay muted loop playsinline preload="none" poster="{{ STOCK.journal_desk }}" aria-hidden="true">
+        <source src="{{ STOCK.living_video }}" type="video/mp4">
+      </video>
+    </div>
+    <div class="privacy-copy">
+      <span class="eyebrow">Confidentialité</span>
+      <h2 id="privacy-title">Vos souvenirs restent les vôtres</h2>
+      <ul class="check-points">
+        <li><i data-lucide="lock-keyhole" aria-hidden="true"></i><div><strong>Accès réservé</strong><p>Chaque entrée n’est accessible qu’à son auteur, une fois connecté.</p></div></li>
+        <li><i data-lucide="shield-check" aria-hidden="true"></i><div><strong>Médias protégés</strong><p>Photos et notes vocales ne sont servies qu’au propriétaire, jamais via un lien public.</p></div></li>
+        <li><i data-lucide="eye-off" aria-hidden="true"></i><div><strong>Administration sans lecture</strong><p>L’espace de gestion affiche uniquement des indicateurs globaux, jamais le contenu des journaux.</p></div></li>
+        <li><i data-lucide="download" aria-hidden="true"></i><div><strong>Vos données, votre contrôle</strong><p>Exportez l’ensemble de vos entrées au format CSV depuis votre profil.</p></div></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="section section-white" id="feuille-de-route" aria-labelledby="roadmap-title">
+  <div class="container">
+    <header class="section-head">
+      <span class="eyebrow"><i data-lucide="sparkles" aria-hidden="true"></i>Feuille de route</span>
+      <h2 id="roadmap-title">L’intelligence artificielle, en préparation</h2>
+      <p class="lead">Ces fonctionnalités ne sont pas encore disponibles. Elles sont présentées pour indiquer la direction du projet.</p>
+    </header>
+    <div class="roadmap">
+      <article><span class="badge badge-warning">En préparation</span><i data-lucide="audio-lines" aria-hidden="true"></i><h3>Transcription automatique</h3><p>Transformer chaque note vocale enregistrée en texte, côté serveur.</p></article>
+      <article><span class="badge badge-warning">En préparation</span><i data-lucide="file-text" aria-hidden="true"></i><h3>Résumés narratifs</h3><p>Un récit de votre semaine ou de votre mois, rédigé à partir de vos entrées.</p></article>
+      <article><span class="badge badge-warning">En préparation</span><i data-lucide="image-plus" aria-hidden="true"></i><h3>Illustrations générées</h3><p>Une image pour illustrer un souvenir qui n’a pas de photo.</p></article>
+      <article><span class="badge badge-warning">En préparation</span><i data-lucide="users-round" aria-hidden="true"></i><h3>Souvenirs par personne</h3><p>Regrouper les photos selon les personnes qui y apparaissent, avec votre accord.</p></article>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="cta-band">
+      <div>
+        <h2>Commencez votre journal aujourd’hui</h2>
+        <p>Gratuit, privé, et prêt en moins d’une minute.</p>
+      </div>
+      {% if user.is_admin %}
+        <a class="btn btn-cta btn-lg" href="{% url 'backoffice:dashboard' %}"><i data-lucide="layout-dashboard" aria-hidden="true"></i>Ouvrir l’administration</a>
+      {% elif user.is_authenticated %}
+        <a class="btn btn-cta btn-lg" href="{% url 'journal:entry_create' %}"><i data-lucide="plus" aria-hidden="true"></i>Nouvelle entrée</a>
+      {% else %}
+        <a class="btn btn-cta btn-lg" href="{% url 'signup' %}">Créer mon journal<i data-lucide="arrow-right" aria-hidden="true"></i></a>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}
