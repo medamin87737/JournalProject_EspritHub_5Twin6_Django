@@ -2,23 +2,12 @@
 .app-shell { min-height: 100vh; }
 
 .app-navbar {
-  position: sticky; top: 0; z-index: 30; overflow: visible; isolation: isolate; color: #fff;
-  background:
-    radial-gradient(60% 180% at 0% 0%, rgba(2, 18, 238, .95) 0%, transparent 60%),
-    radial-gradient(60% 200% at 100% 100%, rgba(210, 0, 1, .95) 0%, transparent 65%),
-    linear-gradient(100deg, var(--cobalt-800) 0%, var(--cobalt) 30%, #6A0A8F 62%, var(--cherry) 100%);
-  box-shadow: 0 12px 30px -18px rgba(7, 12, 74, .6);
+  position: sticky; top: 0; z-index: 30;
+  background: rgba(243, 243, 233, .88); backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 0 rgba(7, 12, 74, .02), 0 8px 24px -18px rgba(7, 12, 74, .25);
 }
-.app-navbar::before {
-  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
-  background:
-    radial-gradient(160px 160px at 72% 30%, rgba(254, 198, 233, .32), transparent 70%),
-    radial-gradient(120px 120px at 22% 110%, rgba(255, 255, 255, .14), transparent 70%);
-  animation: nav-glow 16s ease-in-out infinite alternate;
-}
-@keyframes nav-glow { from { background-position: 0 0, 0 0; } to { background-position: -60px 6px, 50px -6px; } }
-.app-navbar .brand, .app-navbar .brand:hover { color: #fff; }
-.app-navbar .brand-mark { background: #fff; color: var(--cherry); box-shadow: 0 6px 18px rgba(7, 12, 74, .35); }
+.app-navbar::before { content: ""; display: block; height: 3px; background: linear-gradient(90deg, var(--cobalt), var(--cherry) 60%, var(--pink)); }
 .app-navbar-inner {
   max-width: 1320px; margin: 0 auto; min-height: 70px; padding: 0 var(--sp-6);
   display: flex; align-items: center; gap: var(--sp-6);
@@ -29,55 +18,41 @@
 .app-link {
   position: relative; display: inline-flex; align-items: center; gap: var(--sp-2);
   min-height: 44px; padding: 0 var(--sp-3); border-radius: var(--r-md);
-  color: rgba(255, 255, 255, .85); font-weight: 700; font-size: var(--fs-sm); text-decoration: none; white-space: nowrap;
-  transition: background var(--t-fast), color var(--t-fast), transform var(--t-fast);
+  color: var(--text-muted); font-weight: 700; font-size: var(--fs-sm); text-decoration: none; white-space: nowrap;
+  transition: background var(--t-fast), color var(--t-fast);
 }
-.app-link [data-lucide], .app-link .lucide { width: 18px; height: 18px; color: rgba(255, 255, 255, .72); }
-.app-link:hover { background: rgba(255, 255, 255, .14); color: #fff; transform: translateY(-1px); }
-.app-link:hover [data-lucide], .app-link:hover .lucide { color: var(--pink); }
-.app-link.is-active { color: var(--cobalt); background: #fff; box-shadow: 0 10px 22px -10px rgba(7, 12, 74, .6); }
-.app-link.is-active [data-lucide], .app-link.is-active .lucide { color: var(--cherry); }
+.app-link [data-lucide], .app-link .lucide { width: 18px; height: 18px; }
+.app-link:hover { background: var(--sand); color: var(--text); }
+.app-link.is-active { color: var(--cobalt); background: var(--cobalt-50); }
 .app-link.is-active::after {
-  content: ""; position: absolute; left: 30%; right: 30%; bottom: -9px;
-  height: 3px; border-radius: 3px; background: var(--pink); box-shadow: 0 0 10px var(--pink);
+  content: ""; position: absolute; left: var(--sp-3); right: var(--sp-3); bottom: -13px;
+  height: 3px; border-radius: 3px 3px 0 0; background: var(--cherry);
 }
-.app-link:focus-visible { box-shadow: 0 0 0 3px rgba(254, 198, 233, .75); }
 .app-link-count {
   min-width: 22px; padding: 1px 7px; border-radius: var(--r-pill);
-  background: rgba(255, 255, 255, .2); color: #fff; font-size: 11px; text-align: center;
+  background: var(--sand); color: var(--text-muted); font-size: 11px; text-align: center;
 }
-.app-link.is-active .app-link-count { background: var(--cobalt-50); color: var(--cobalt); }
-.app-link-count.is-accent, .app-link.is-active .app-link-count.is-accent { background: var(--pink); color: var(--cherry-700); }
+.app-link-count.is-accent { background: var(--cherry); color: #fff; }
 
 .app-navbar-actions { margin-left: auto; display: flex; align-items: center; gap: var(--sp-2); }
 .app-search { position: relative; width: 220px; }
-.app-search > [data-lucide], .app-search > .lucide { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: rgba(255, 255, 255, .8); pointer-events: none; z-index: 1; }
-.app-search .input {
-  min-height: 40px; padding-left: 38px; padding-right: 36px;
-  background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .25); color: #fff;
-}
-.app-search .input::placeholder { color: rgba(255, 255, 255, .7); }
-.app-search .input:focus { background: #fff; border-color: #fff; color: var(--text); box-shadow: 0 0 0 3px rgba(254, 198, 233, .6); }
-.app-search:focus-within > [data-lucide], .app-search:focus-within > .lucide { color: var(--cobalt); }
+.app-search > [data-lucide], .app-search > .lucide { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--text-soft); pointer-events: none; }
+.app-search .input { min-height: 40px; padding-left: 38px; padding-right: 36px; background: var(--surface); border-color: transparent; }
+.app-search .input:focus { background: var(--surface); border-color: var(--cobalt); }
 .app-search kbd {
   position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
-  padding: 0 6px; border: 1px solid rgba(255, 255, 255, .3); border-radius: 6px; background: rgba(255, 255, 255, .12);
-  font-family: var(--font-body); font-size: 11px; color: #fff;
+  padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--sand);
+  font-family: var(--font-body); font-size: 11px; color: var(--text-soft);
 }
-.app-navbar .btn-ghost.btn-icon { color: #fff; background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .2); }
-.app-navbar .btn-ghost.btn-icon:hover { color: var(--cherry); background: #fff; border-color: #fff; }
-.app-navbar .app-new { background: #fff; color: var(--cherry); border-color: #fff; box-shadow: 0 8px 20px -8px rgba(7, 12, 74, .55); }
-.app-navbar .app-new:hover { background: var(--pink); color: var(--cherry-700); border-color: var(--pink); }
 .app-bell { position: relative; }
-.app-bell-dot { position: absolute; top: 9px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--pink); box-shadow: 0 0 0 2px var(--cherry), 0 0 10px var(--pink); }
+.app-bell-dot { position: absolute; top: 9px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--cherry); box-shadow: 0 0 0 2px #fff; }
 
 .app-user-menu { position: relative; }
 .app-user-trigger {
   display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px 3px 3px;
-  border: 1px solid rgba(255, 255, 255, .3); border-radius: var(--r-pill); background: rgba(255, 255, 255, .12); color: #fff; cursor: pointer;
+  border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface); color: var(--text-muted); cursor: pointer;
 }
-.app-user-trigger:hover { border-color: #fff; background: rgba(255, 255, 255, .22); }
-.app-user-trigger .avatar { background: #fff; color: var(--cobalt); }
+.app-user-trigger:hover { border-color: var(--cobalt); color: var(--cobalt); }
 .app-user-trigger [data-lucide], .app-user-trigger .lucide { width: 16px; height: 16px; }
 .app-dropdown {
   position: absolute; right: 0; top: calc(100% + 10px); z-index: 50; width: 250px;
@@ -101,11 +76,7 @@
 .app-drawer {
   position: fixed; inset: 0 auto 0 0; z-index: 40; width: min(300px, 86vw);
   display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--sp-5) var(--sp-4);
-  color: #fff; box-shadow: var(--shadow-lg); overflow-y: auto; scrollbar-width: none;
-  background:
-    radial-gradient(120% 60% at 0% 0%, rgba(2, 18, 238, .95) 0%, transparent 60%),
-    radial-gradient(120% 70% at 100% 100%, rgba(210, 0, 1, .95) 0%, transparent 65%),
-    linear-gradient(165deg, var(--cobalt-800) 0%, var(--cobalt) 38%, #6A0A8F 66%, var(--cherry) 100%);
+  background: var(--surface); box-shadow: var(--shadow-lg); overflow-y: auto;
   transform: translateX(-100%); visibility: hidden;
   transition: transform var(--t-med) var(--ease), visibility var(--t-med);
 }
@@ -114,15 +85,10 @@
 .app-drawer-nav { display: grid; gap: 2px; }
 .app-drawer-link {
   display: flex; align-items: center; gap: var(--sp-3); min-height: 46px; padding: 0 var(--sp-3);
-  border-radius: var(--r-md); color: rgba(255, 255, 255, .85); font-weight: 700; font-size: var(--fs-sm); text-decoration: none;
+  border-radius: var(--r-md); color: var(--text-muted); font-weight: 700; font-size: var(--fs-sm); text-decoration: none;
 }
-.app-drawer-link:hover { background: rgba(255, 255, 255, .14); color: #fff; }
-.app-drawer-link.is-active { background: #fff; color: var(--cobalt); box-shadow: inset 4px 0 0 var(--pink); }
-.app-drawer-link.is-active [data-lucide], .app-drawer-link.is-active .lucide { color: var(--cherry); }
-.app-drawer .brand, .app-drawer .brand:hover { color: #fff; }
-.app-drawer .brand-mark { background: #fff; color: var(--cherry); }
-.app-drawer .btn-ghost.btn-icon { color: #fff; }
-.app-drawer .btn-cta { background: #fff; color: var(--cherry); border-color: #fff; }
+.app-drawer-link:hover { background: var(--sand); color: var(--text); }
+.app-drawer-link.is-active { background: var(--cobalt-50); color: var(--cobalt); box-shadow: inset 3px 0 0 var(--cherry); }
 .app-drawer-foot { margin-top: auto; }
 .app-overlay { display: none; }
 .has-overlay .app-overlay { display: block; position: fixed; inset: 0; z-index: 35; background: rgba(7, 12, 74, .4); }
