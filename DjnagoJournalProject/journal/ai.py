@@ -21,7 +21,7 @@ def gemini_configured():
     return bool(getattr(settings, 'GEMINI_API_KEY', '') or '')
 
 
-def _client_model(model_name='gemini-2.0-flash'):
+def _client_model(model_name='models/gemini-2.5-flash'):
     if not gemini_configured():
         raise AIUnavailable(
             'Aucune clé Gemini configurée. Créez une clé gratuite sur '
@@ -140,7 +140,7 @@ def embed_text(text):
     genai, _ = _client_model()
     try:
         result = genai.embed_content(
-            model='models/text-embedding-004',
+            model='models/gemini-embedding-001',
             content=text[:6000],
             task_type='semantic_similarity',
         )
@@ -194,3 +194,6 @@ def entrees_similaires(entry, *, limit=5):
             scored.append((score, other))
     scored.sort(key=lambda item: item[0], reverse=True)
     return [{'entry': e, 'score': round(s, 3)} for s, e in scored[:limit]]
+
+
+
