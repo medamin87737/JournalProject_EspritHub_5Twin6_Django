@@ -21,7 +21,7 @@ def gemini_configured():
     return bool(getattr(settings, 'GEMINI_API_KEY', '') or '')
 
 
-def _client_model(model_name='models/gemini-2.5-flash'):
+def _client_model(model_name='gemini-3.8-flash'):
     if not gemini_configured():
         raise AIUnavailable(
             'Aucune clé Gemini configurée. Créez une clé gratuite sur '
@@ -46,6 +46,12 @@ def _generate_json(prompt, *, temperature=0.7):
             ),
         )
     except Exception as exc:  # réseau, quota, clé invalide…
+        msg = str(exc)
+        if '429' in msg or 'quota' in msg.lower():
+            raise AIUnavailable(
+                'Quota Gemini dépassé (gratuit). Réessayez plus tard ou créez une nouvelle clé : '
+                'https://aistudio.google.com/apikey'
+            ) from exc
         raise AIUnavailable(f'Appel Gemini impossible : {exc}') from exc
     text = (getattr(response, 'text', None) or '').strip()
     if not text:

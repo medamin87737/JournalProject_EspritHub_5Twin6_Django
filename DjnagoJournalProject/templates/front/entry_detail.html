@@ -65,7 +65,7 @@
 
       <div class="voice-actions">
         <button type="button" class="btn btn-soft btn-sm" data-voice-save {% if not note_vocale %}disabled{% endif %}><i data-lucide="check" aria-hidden="true"></i>Enregistrer la correction</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-voice-retranscribe {% if not voice_keys.hf %}disabled title="Configurez HF_TOKEN"{% endif %}><i data-lucide="refresh-cw" aria-hidden="true"></i>Retranscrire</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-voice-retranscribe {% if not voice_keys.hf and not voice_keys.assembly %}disabled title="Configurez HF_TOKEN ou ASSEMBLYAI_API_KEY"{% endif %}><i data-lucide="refresh-cw" aria-hidden="true"></i>Retranscrire</button>
       </div>
 
       <div class="voice-diarisation" data-voice-diarisation {% if not note_vocale or not note_vocale.diarisation %}hidden{% endif %}>

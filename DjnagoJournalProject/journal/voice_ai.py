@@ -32,7 +32,7 @@ def hume_configured():
 
 def _mime_for(path: Path) -> str:
     ext = path.suffix.lower().lstrip('.')
-    return {
+    by_ext = {
         'webm': 'audio/webm',
         'ogg': 'audio/ogg',
         'oga': 'audio/ogg',
@@ -41,7 +41,21 @@ def _mime_for(path: Path) -> str:
         'mp4': 'audio/mp4',
         'wav': 'audio/wav',
         'aac': 'audio/aac',
-    }.get(ext, 'application/octet-stream')
+    }.get(ext)
+    # Sniff si l’extension ment (ex. .webm contenant du mp3 sous Windows).
+    try:
+        head = path.read_bytes()[:16]
+    except OSError:
+        head = b''
+    if head.startswith(b'ID3') or (len(head) > 1 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0):
+        return 'audio/mpeg'
+    if head.startswith(b'OggS'):
+        return 'audio/ogg'
+    if head.startswith(b'RIFF') and b'WAVE' in head:
+        return 'audio/wav'
+    if head.startswith(b'\x1aE\xdf\xa3'):
+        return 'audio/webm'
+    return by_ext or 'application/octet-stream'
 
 
 def transcribe_whisper(audio_path: Path) -> dict:
@@ -72,6 +86,12 @@ def transcribe_whisper(audio_path: Path) -> dict:
             time.sleep(wait)
             last_error = response.text
             continue
+        if response.status_code in {402, 429} or 'no remaining credits' in response.text.lower():
+            raise AIUnavailable(
+                'Crédits Hugging Face épuisés (Inference Providers). '
+                'Rechargez sur https://huggingface.co/settings/billing '
+                'ou le fallback AssemblyAI sera utilisé si configuré.'
+            )
         if response.status_code >= 400:
             raise AIUnavailable(f'Whisper HF erreur {response.status_code} : {response.text[:300]}')
         payload = response.json()
@@ -154,10 +174,12 @@ def fusionner_texte_entree(existant: str, transcription: str) -> str:
         return transcription
     if transcription in existant:
         return existant
+    fallback = f'{existant}\n\n{transcription}'.strip()
     if not journal_ai.gemini_configured():
-        return f'{existant}\n\n{transcription}'.strip()
-    data = journal_ai._generate_json(
-        f"""Fusionne le texte déjà écrit d'une entrée de journal avec une nouvelle transcription vocale.
+        return fallback
+    try:
+        data = journal_ai._generate_json(
+            f"""Fusionne le texte déjà écrit d'une entrée de journal avec une nouvelle transcription vocale.
 Règles : ne perds aucune info importante ; évite les doublons ; français naturel ; garde l'ordre chronologique logique.
 Texte existant :
 {existant[:3000]}
@@ -166,12 +188,12 @@ Transcription :
 {transcription[:3000]}
 
 Réponds UNIQUEMENT en JSON : {{"texte": "..."}}""",
-        temperature=0.2,
-    )
+            temperature=0.2,
+        )
+    except AIUnavailable:
+        return fallback
     texte = (data.get('texte') or '').strip()
-    if not texte:
-        raise AIUnavailable('Fusion Gemini vide.')
-    return texte
+    return texte or fallback
 
 
 def diariser_assemblyai(audio_path: Path) -> list:
@@ -240,17 +262,87 @@ def diariser_assemblyai(audio_path: Path) -> list:
                         'confidence': s.get('confidence'),
                     }
                 )
-            return {'utterances': utterances, 'sentiments': sentiments, 'language': body.get('language_code') or ''}
+            full_text = (body.get('text') or '').strip()
+            if not full_text and utterances:
+                full_text = ' '.join(u['text'] for u in utterances if u.get('text'))
+            lang = (body.get('language_code') or '')[:10].lower()
+            return {
+                'text': full_text,
+                'utterances': utterances,
+                'sentiments': sentiments,
+                'language': lang,
+            }
         if status == 'error':
             raise AIUnavailable(f"AssemblyAI erreur : {body.get('error')}")
         time.sleep(3)
     raise AIUnavailable('AssemblyAI : délai dépassé.')
 
 
+def transcription_ready():
+    """Au moins une API de transcription est configurée."""
+    return hf_configured() or assemblyai_configured()
+
+
+def transcribe_best_effort(audio_path: Path) -> dict:
+    """
+    Transcription : Whisper HF en priorité, sinon AssemblyAI (même job que diarisation).
+    Retourne {text, language, source, utterances?, sentiments?}.
+    """
+    errors = []
+    if hf_configured():
+        try:
+            result = transcribe_whisper(audio_path)
+            result['source'] = 'huggingface'
+            return result
+        except AIUnavailable as exc:
+            errors.append(f'HF: {exc}')
+    if assemblyai_configured():
+        try:
+            dia = diariser_assemblyai(audio_path)
+            text = (dia.get('text') or '').strip()
+            if not text:
+                # Audio sans parole détectable — on ne bloque pas tout le pipeline
+                return {
+                    'text': '',
+                    'language': (dia.get('language') or '')[:2],
+                    'source': 'assemblyai',
+                    'utterances': dia.get('utterances') or [],
+                    'sentiments': dia.get('sentiments') or [],
+                    'empty': True,
+                }
+            lang = (dia.get('language') or '')[:2]
+            return {
+                'text': text,
+                'language': lang or _guess_language(text),
+                'source': 'assemblyai',
+                'utterances': dia.get('utterances') or [],
+                'sentiments': dia.get('sentiments') or [],
+            }
+        except AIUnavailable as exc:
+            errors.append(f'AssemblyAI: {exc}')
+    detail = ' | '.join(errors) if errors else 'HF_TOKEN ou ASSEMBLYAI_API_KEY manquante.'
+    raise AIUnavailable(f'Transcription impossible. {detail}')
+
+
+def sentiment_voix_best_effort(audio_path: Path, assembly_sentiments=None) -> dict:
+    """
+    Sentiment voix : Hume si dispo, sinon AssemblyAI (Hume Expression API est discontinuée).
+    """
+    if hume_configured():
+        try:
+            return sentiment_hume(audio_path)
+        except AIUnavailable:
+            pass
+    fallback = sentiment_from_assembly(assembly_sentiments or [])
+    if fallback:
+        return fallback
+    raise AIUnavailable('Aucun sentiment voix disponible (Hume discontinué / AssemblyAI vide).')
+
+
 def sentiment_hume(audio_path: Path) -> dict:
     """
-    Prosodie / expressions vocales via Hume Expression Measurement (batch).
-    Retourne {top: [...], raw_count, source}.
+    Prosodie / expressions vocales via Hume (peut être discontinué → 403).
+    Retourne {top: [...], source}.
     """
     if not hume_configured():
         raise AIUnavailable(

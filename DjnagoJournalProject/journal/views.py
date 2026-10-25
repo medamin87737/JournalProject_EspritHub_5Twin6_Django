@@ -380,7 +380,7 @@ def entry_create(request):
         entry.save()
         form._apply_tags(entry)
         _save_embedding_best_effort(entry)
-        if entry.audio and voice_ai.hf_configured():
+        if entry.audio and (voice_ai.hf_configured() or voice_ai.assemblyai_configured()):
             start_for_entry(entry)
             messages.info(request, 'Transcription de la note vocale lancée en arrière-plan.')
         messages.success(request, 'Votre entrée a été enregistrée dans votre journal privé.')
@@ -392,7 +392,7 @@ def entry_create(request):
             'form': form,
             'is_edit': False,
             'ai_ready': journal_ai.gemini_configured(),
-            'voice_ready': voice_ai.hf_configured(),
+            'voice_ready': voice_ai.hf_configured() or voice_ai.assemblyai_configured(),
         },
     )
 
@@ -408,7 +408,9 @@ def entry_update(request, pk):
     if request.method == 'POST' and form.is_valid():
         entry = form.save()
         _save_embedding_best_effort(entry)
-        if entry.audio and voice_ai.hf_configured() and (not had_audio or form.cleaned_data.get('audio')):
+        if entry.audio and (voice_ai.hf_configured() or voice_ai.assemblyai_configured()) and (
+            not had_audio or form.cleaned_data.get('audio')
+        ):
             start_for_entry(entry, force=True)
             messages.info(request, 'Retranscription de la note vocale lancée en arrière-plan.')
         messages.success(request, 'Les modifications ont été enregistrées.')
@@ -421,7 +423,7 @@ def entry_update(request, pk):
             'is_edit': True,
             'entry': entry,
             'ai_ready': journal_ai.gemini_configured(),
-            'voice_ready': voice_ai.hf_configured(),
+            'voice_ready': voice_ai.hf_configured() or voice_ai.assemblyai_configured(),
         },
     )
 
@@ -726,11 +728,11 @@ def note_vocale_retranscribe(request, pk):
     entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
     if not entry.audio:
         return JsonResponse({'ok': False, 'error': 'Aucun audio sur cette entrée.'}, status=400)
-    if not voice_ai.hf_configured():
+    if not (voice_ai.hf_configured() or voice_ai.assemblyai_configured()):
         return JsonResponse(
             {
                 'ok': False,
-                'error': 'HF_TOKEN manquant. https://huggingface.co/settings/tokens',
+                'error': 'Configurez HF_TOKEN ou ASSEMBLYAI_API_KEY pour transcire.',
             },
             status=503,
         )
