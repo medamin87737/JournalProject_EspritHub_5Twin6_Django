@@ -28,4 +28,7 @@ urlpatterns = [
     path('ia/auto-tags/', views.ai_auto_tags, name='ai_tags'),
     path('ia/humeur/', views.ai_detect_mood, name='ai_mood'),
     path('ia/prompt-du-jour/', views.ai_refresh_prompt, name='ai_prompt'),
+    path('journal/<oid:pk>/note-vocale/', views.note_vocale_status, name='note_vocale_status'),
+    path('journal/<oid:pk>/note-vocale/retranscrire/', views.note_vocale_retranscribe, name='note_vocale_retranscribe'),
+    path('journal/<oid:pk>/note-vocale/texte/', views.note_vocale_save_text, name='note_vocale_save_text'),
 ]

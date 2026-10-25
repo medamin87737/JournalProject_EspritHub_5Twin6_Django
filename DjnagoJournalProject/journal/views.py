@@ -16,9 +16,11 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from . import ai as journal_ai
+from . import voice_ai
 from .decorators import member_required
 from .forms import EntryForm, RappelQuotidienForm, ReminderForm, UnlockEntryForm
-from .models import EntreeJournal, Notification, Rappel, Reminder
+from .models import EntreeJournal, NoteVocale, Notification, Rappel, Reminder
+from .voice_jobs import start_for_entry
 
 MOOD_ORDER = [choice.value for choice in EntreeJournal.Mood]
 MOOD_COLORS = {
@@ -327,10 +329,27 @@ def entry_detail(request, pk):
             similar = journal_ai.entrees_similaires(entry, limit=4)
         except journal_ai.AIUnavailable:
             similar = []
+    try:
+        note_vocale = entry.note_vocale
+    except NoteVocale.DoesNotExist:
+        note_vocale = None
     return render(
         request,
         'front/entry_detail.html',
-        {'entry': entry, 'newer': newer, 'older': older, 'similar': similar, 'ai_ready': journal_ai.gemini_configured()},
+        {
+            'entry': entry,
+            'newer': newer,
+            'older': older,
+            'similar': similar,
+            'ai_ready': journal_ai.gemini_configured(),
+            'note_vocale': note_vocale,
+            'voice_keys': {
+                'hf': voice_ai.hf_configured(),
+                'assembly': voice_ai.assemblyai_configured(),
+                'hume': voice_ai.hume_configured(),
+                'gemini': journal_ai.gemini_configured(),
+            },
+        },
     )
 
 
@@ -361,12 +380,20 @@ def entry_create(request):
         entry.save()
         form._apply_tags(entry)
         _save_embedding_best_effort(entry)
+        if entry.audio and voice_ai.hf_configured():
+            start_for_entry(entry)
+            messages.info(request, 'Transcription de la note vocale lancée en arrière-plan.')
         messages.success(request, 'Votre entrée a été enregistrée dans votre journal privé.')
         return redirect(entry)
     return render(
         request,
         'front/entry_form.html',
-        {'form': form, 'is_edit': False, 'ai_ready': journal_ai.gemini_configured()},
+        {
+            'form': form,
+            'is_edit': False,
+            'ai_ready': journal_ai.gemini_configured(),
+            'voice_ready': voice_ai.hf_configured(),
+        },
     )
 
 
@@ -377,15 +404,25 @@ def entry_update(request, pk):
         messages.warning(request, 'Déverrouillez d’abord cette entrée pour la modifier.')
         return redirect(entry)
     form = EntryForm(request.POST or None, request.FILES or None, instance=entry)
+    had_audio = bool(entry.audio)
     if request.method == 'POST' and form.is_valid():
         entry = form.save()
         _save_embedding_best_effort(entry)
+        if entry.audio and voice_ai.hf_configured() and (not had_audio or form.cleaned_data.get('audio')):
+            start_for_entry(entry, force=True)
+            messages.info(request, 'Retranscription de la note vocale lancée en arrière-plan.')
         messages.success(request, 'Les modifications ont été enregistrées.')
         return redirect(entry)
     return render(
         request,
         'front/entry_form.html',
-        {'form': form, 'is_edit': True, 'entry': entry, 'ai_ready': journal_ai.gemini_configured()},
+        {
+            'form': form,
+            'is_edit': True,
+            'entry': entry,
+            'ai_ready': journal_ai.gemini_configured(),
+            'voice_ready': voice_ai.hf_configured(),
+        },
     )
 
 
@@ -654,3 +691,74 @@ def ai_refresh_prompt(request):
     prompt = journal_ai.prompt_du_jour(request.user, timezone.localdate())
     request.session[cache_key] = prompt
     return JsonResponse({'ok': True, 'prompt': prompt})
+
+
+def _note_payload(note: NoteVocale):
+    return {
+        'id': str(note.pk),
+        'statut': note.statut,
+        'statut_label': note.get_statut_display(),
+        'langue': note.langue_detectee,
+        'langue_label': note.get_langue_detectee_display() if note.langue_detectee else '',
+        'transcription_brute': note.transcription_brute,
+        'transcription_corrigee': note.transcription_corrigee,
+        'resume': note.resume,
+        'diarisation': note.diarisation or [],
+        'sentiment_voix': note.sentiment_voix or {},
+        'erreur': note.erreur,
+        'est_prete': note.est_prete,
+    }
+
+
+@member_required
+def note_vocale_status(request, pk):
+    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
+    try:
+        note = entry.note_vocale
+    except NoteVocale.DoesNotExist:
+        return JsonResponse({'ok': True, 'note': None})
+    return JsonResponse({'ok': True, 'note': _note_payload(note)})
+
+
+@member_required
+@require_POST
+def note_vocale_retranscribe(request, pk):
+    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
+    if not entry.audio:
+        return JsonResponse({'ok': False, 'error': 'Aucun audio sur cette entrée.'}, status=400)
+    if not voice_ai.hf_configured():
+        return JsonResponse(
+            {
+                'ok': False,
+                'error': 'HF_TOKEN manquant. https://huggingface.co/settings/tokens',
+            },
+            status=503,
+        )
+    note = start_for_entry(entry, force=True)
+    return JsonResponse({'ok': True, 'note': _note_payload(note)})
+
+
+@member_required
+@require_POST
+def note_vocale_save_text(request, pk):
+    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
+    try:
+        note = entry.note_vocale
+    except NoteVocale.DoesNotExist:
+        return JsonResponse({'ok': False, 'error': 'Pas de note vocale.'}, status=404)
+    body = _json_body(request)
+    texte = (body.get('transcription_corrigee') or '').strip()
+    if not texte:
+        return JsonResponse({'ok': False, 'error': 'Texte vide.'}, status=400)
+    note.transcription_corrigee = texte
+    note.statut = NoteVocale.Statut.TERMINEE
+    note.erreur = ''
+    note.save(update_fields=['transcription_corrigee', 'statut', 'erreur', 'updated_at'])
+    apply_to_entry = body.get('apply_to_entry', True)
+    if apply_to_entry:
+        try:
+            fused = voice_ai.fusionner_texte_entree(entry.content, texte)
+        except Exception:
+            fused = texte if not entry.content else f'{entry.content.strip()}\n\n{texte}'
+        EntreeJournal.objects.filter(pk=entry.pk).update(content=fused)
+    return JsonResponse({'ok': True, 'note': _note_payload(note)})

@@ -56,6 +56,11 @@
       <audio class="recorder-player" data-rec-player controls hidden></audio>
       <p class="help" data-rec-dictate-note hidden>La dictée n’est pas disponible dans ce navigateur ; l’audio sera tout de même enregistré. Elle fonctionne notamment avec Chrome et Edge.</p>
       <p class="alert alert-warning small" data-rec-unsupported hidden><i data-lucide="mic-off" aria-hidden="true"></i><span class="alert-body">L’enregistrement n’est pas pris en charge ici. Vous pouvez importer un fichier audio dans la section « Médias ».</span></p>
+      {% if voice_ready %}
+      <p class="help"><i data-lucide="sparkles" aria-hidden="true"></i> Après enregistrement, Whisper (Hugging Face) transcira la note en arrière-plan (FR / AR / EN).</p>
+      {% else %}
+      <p class="help muted">Pour la transcription auto, ajoutez <code>HF_TOKEN</code> — <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">obtenir un token gratuit</a>.</p>
+      {% endif %}
     </section>
 
     {% include "partials/field.html" with field=form.content extra_class="field-writing" %}

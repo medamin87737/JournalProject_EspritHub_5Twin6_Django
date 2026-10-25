@@ -34,11 +34,52 @@
   {% endif %}
 
   {% if entry.audio %}
-  <section class="audio-card" aria-label="Note vocale">
+  <section class="audio-card voice-panel" aria-label="Note vocale" data-voice-panel
+    data-status-url="{% url 'journal:note_vocale_status' entry.pk %}"
+    data-retranscribe-url="{% url 'journal:note_vocale_retranscribe' entry.pk %}"
+    data-save-url="{% url 'journal:note_vocale_save_text' entry.pk %}">
     <span class="audio-card-icon"><i data-lucide="mic" aria-hidden="true"></i></span>
-    <div>
-      <strong>Note vocale</strong>
+    <div class="voice-panel-main">
+      <div class="voice-panel-head">
+        <strong>Note vocale</strong>
+        <span class="voice-status badge {% if note_vocale %}badge-{{ note_vocale.statut }}{% else %}badge-warning{% endif %}" data-voice-status>
+          {% if note_vocale %}{{ note_vocale.get_statut_display }}{% else %}Pas encore transcrite{% endif %}
+        </span>
+      </div>
       <audio controls preload="metadata" src="{% url 'journal:entry_media' entry.pk 'audio' %}">Votre navigateur ne peut pas lire ce fichier audio.</audio>
+
+      <div class="voice-meta muted small" data-voice-meta>
+        {% if note_vocale and note_vocale.langue_detectee %}<span>Langue : {{ note_vocale.get_langue_detectee_display }}</span>{% endif %}
+        {% if note_vocale and note_vocale.sentiment_voix.label %}<span>Sentiment voix : {{ note_vocale.sentiment_voix.label }}</span>{% endif %}
+      </div>
+
+      {% if note_vocale and note_vocale.resume %}
+      <p class="voice-resume" data-voice-resume><strong>Résumé :</strong> {{ note_vocale.resume }}</p>
+      {% else %}
+      <p class="voice-resume" data-voice-resume hidden></p>
+      {% endif %}
+
+      <label class="field-label" for="voice-transcription">Transcription (modifiable)</label>
+      <textarea id="voice-transcription" class="input voice-transcription" rows="5" data-voice-text>{% if note_vocale %}{{ note_vocale.transcription_corrigee|default:note_vocale.transcription_brute }}{% endif %}</textarea>
+      <p class="field-error small" data-voice-error {% if not note_vocale or not note_vocale.erreur %}hidden{% endif %}>{% if note_vocale %}{{ note_vocale.erreur }}{% endif %}</p>
+
+      <div class="voice-actions">
+        <button type="button" class="btn btn-soft btn-sm" data-voice-save {% if not note_vocale %}disabled{% endif %}><i data-lucide="check" aria-hidden="true"></i>Enregistrer la correction</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-voice-retranscribe {% if not voice_keys.hf %}disabled title="Configurez HF_TOKEN"{% endif %}><i data-lucide="refresh-cw" aria-hidden="true"></i>Retranscrire</button>
+      </div>
+
+      <div class="voice-diarisation" data-voice-diarisation {% if not note_vocale or not note_vocale.diarisation %}hidden{% endif %}>
+        <h3 class="card-title">Qui parle</h3>
+        <ul data-voice-speakers>
+          {% if note_vocale %}{% for u in note_vocale.diarisation %}
+          <li><strong>{{ u.speaker }}</strong> — {{ u.text }}</li>
+          {% endfor %}{% endif %}
+        </ul>
+      </div>
+
+      {% if not voice_keys.hf %}
+      <p class="muted small">Transcription : ajoutez <code>HF_TOKEN</code> (<a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">huggingface.co/settings/tokens</a>).</p>
+      {% endif %}
     </div>
   </section>
   {% endif %}

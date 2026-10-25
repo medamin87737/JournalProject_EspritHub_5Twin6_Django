@@ -486,6 +486,126 @@
     });
   }
 
+  function applyVoiceNote(root, note) {
+    if (!note) return;
+    const status = $("[data-voice-status]", root);
+    const text = $("[data-voice-text]", root);
+    const error = $("[data-voice-error]", root);
+    const resume = $("[data-voice-resume]", root);
+    const meta = $("[data-voice-meta]", root);
+    const dia = $("[data-voice-diarisation]", root);
+    const speakers = $("[data-voice-speakers]", root);
+    const saveBtn = $("[data-voice-save]", root);
+
+    if (status) {
+      status.textContent = note.statut_label || note.statut;
+      status.className = `voice-status badge badge-${note.statut}`;
+    }
+    if (text && (note.transcription_corrigee || note.transcription_brute)) {
+      if (document.activeElement !== text) {
+        text.value = note.transcription_corrigee || note.transcription_brute || "";
+      }
+    }
+    if (saveBtn) saveBtn.disabled = !(note.transcription_corrigee || note.transcription_brute);
+    if (error) {
+      error.hidden = !note.erreur;
+      error.textContent = note.erreur || "";
+    }
+    if (resume) {
+      if (note.resume) {
+        resume.hidden = false;
+        resume.innerHTML = `<strong>Résumé :</strong> ${note.resume}`;
+      }
+    }
+    if (meta) {
+      const bits = [];
+      if (note.langue_label) bits.push(`Langue : ${note.langue_label}`);
+      const label = note.sentiment_voix && note.sentiment_voix.label;
+      if (label) bits.push(`Sentiment voix : ${label}`);
+      meta.innerHTML = bits.map((b) => `<span>${b}</span>`).join("");
+    }
+    if (dia && speakers) {
+      const list = note.diarisation || [];
+      if (list.length) {
+        dia.hidden = false;
+        speakers.innerHTML = list
+          .map((u) => `<li><strong>${u.speaker || "Locuteur"}</strong> — ${u.text || ""}</li>`)
+          .join("");
+      }
+    }
+  }
+
+  function initVoicePanel() {
+    const root = $("[data-voice-panel]");
+    if (!root) return;
+    const statusUrl = root.dataset.statusUrl;
+    const retranscribeUrl = root.dataset.retranscribeUrl;
+    const saveUrl = root.dataset.saveUrl;
+    let timer = null;
+
+    async function poll() {
+      if (!statusUrl) return;
+      try {
+        const response = await fetch(statusUrl, { credentials: "same-origin", headers: { Accept: "application/json" } });
+        const data = await response.json();
+        if (data.note) {
+          applyVoiceNote(root, data.note);
+          if (data.note.statut === "en_cours" || data.note.statut === "en_attente") {
+            timer = window.setTimeout(poll, 2500);
+          }
+        }
+      } catch (_) {
+        timer = window.setTimeout(poll, 4000);
+      }
+    }
+
+    $("[data-voice-retranscribe]", root)?.addEventListener("click", async (event) => {
+      const btn = event.currentTarget;
+      btn.disabled = true;
+      try {
+        const data = await postJson(retranscribeUrl, {});
+        applyVoiceNote(root, data.note);
+        window.clearTimeout(timer);
+        timer = window.setTimeout(poll, 1500);
+      } catch (error) {
+        const err = $("[data-voice-error]", root);
+        if (err) {
+          err.hidden = false;
+          err.textContent = error.message;
+        }
+      } finally {
+        btn.disabled = false;
+        refreshIcons();
+      }
+    });
+
+    $("[data-voice-save]", root)?.addEventListener("click", async (event) => {
+      const btn = event.currentTarget;
+      const text = $("[data-voice-text]", root);
+      btn.disabled = true;
+      try {
+        const data = await postJson(saveUrl, {
+          transcription_corrigee: text ? text.value : "",
+          apply_to_entry: true,
+        });
+        applyVoiceNote(root, data.note);
+      } catch (error) {
+        const err = $("[data-voice-error]", root);
+        if (err) {
+          err.hidden = false;
+          err.textContent = error.message;
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    const initial = $("[data-voice-status]", root)?.textContent || "";
+    if (/cours|attente/i.test(initial) || !($("[data-voice-text]", root)?.value || "").trim()) {
+      poll();
+    }
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     refreshIcons();
     $$("a.is-active").forEach((link) => link.setAttribute("aria-current", "page"));
@@ -502,5 +622,6 @@
     initRecorder();
     initAiForm();
     initAiPrompt();
+    initVoicePanel();
   });
 })();

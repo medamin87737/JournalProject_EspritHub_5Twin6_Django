@@ -171,8 +171,21 @@ DEFAULT_FROM_EMAIL = 'EspritHub <no-reply@esprithub.local>'
 MESSAGE_TAGS = {message_constants.ERROR: 'error'}
 
 # Gemini (Google AI Studio — gratuit avec quota). Ne jamais committer la clé.
-# Crée ta clé : https://aistudio.google.com/apikey
+# https://aistudio.google.com/apikey
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+
+# Hugging Face — Whisper (transcription Module 2)
+# https://huggingface.co/settings/tokens  (permission « Make calls to Inference Providers »)
+HF_TOKEN = os.environ.get('HF_TOKEN', '') or os.environ.get('HUGGINGFACE_TOKEN', '')
+
+# AssemblyAI — diarisation (locuteurs) + sentiment fallback
+# https://www.assemblyai.com/dashboard/signup
+ASSEMBLYAI_API_KEY = os.environ.get('ASSEMBLYAI_API_KEY', '')
+
+# Hume AI — sentiment / prosodie de la voix
+# https://app.hume.ai/keys
+HUME_API_KEY = os.environ.get('HUME_API_KEY', '')
+HUME_SECRET_KEY = os.environ.get('HUME_SECRET_KEY', '')
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/4.2/ref/settings/#default-auto-field

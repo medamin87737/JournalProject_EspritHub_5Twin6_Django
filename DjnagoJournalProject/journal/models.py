@@ -183,6 +183,58 @@ class Rappel(models.Model):
         return f'{self.owner} — {self.heure:%H:%M} ({etat})'
 
 
+class NoteVocale(models.Model):
+    """Note vocale rattachée à une entrée — transcription async (Module 2)."""
+
+    class Statut(models.TextChoices):
+        EN_ATTENTE = 'en_attente', 'En attente'
+        EN_COURS = 'en_cours', 'En cours'
+        TERMINEE = 'terminee', 'Terminée'
+        ERREUR = 'erreur', 'Erreur'
+
+    class Langue(models.TextChoices):
+        FR = 'fr', 'Français'
+        AR = 'ar', 'Arabe'
+        EN = 'en', 'English'
+        AUTRE = 'autre', 'Autre'
+        INCONNUE = '', 'Non détectée'
+
+    entree = models.OneToOneField(
+        EntreeJournal, on_delete=models.CASCADE, related_name='note_vocale', verbose_name='entrée'
+    )
+    duree_secondes = models.FloatField('durée (s)', default=0)
+    langue_detectee = models.CharField(
+        'langue détectée', max_length=10, choices=Langue.choices, blank=True, default=''
+    )
+    transcription_brute = models.TextField('transcription brute', blank=True)
+    transcription_corrigee = models.TextField('transcription corrigée', blank=True)
+    resume = models.TextField('résumé', blank=True)
+    diarisation = models.JSONField('diarisation (locuteurs)', default=list, blank=True)
+    sentiment_voix = models.JSONField('sentiment / prosodie', default=dict, blank=True)
+    statut = models.CharField(
+        'statut', max_length=20, choices=Statut.choices, default=Statut.EN_ATTENTE
+    )
+    erreur = models.TextField('message d’erreur', blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'note vocale'
+        verbose_name_plural = 'notes vocales'
+
+    def __str__(self):
+        return f'Note vocale ({self.get_statut_display()}) — {self.entree_id}'
+
+    @property
+    def fichier(self):
+        return self.entree.audio if self.entree_id else None
+
+    @property
+    def est_prete(self):
+        return self.statut == self.Statut.TERMINEE and bool(self.transcription_corrigee or self.transcription_brute)
+
+
 class Notification(models.Model):
     class Type(models.TextChoices):
         RAPPEL = 'rappel', 'Rappel'
