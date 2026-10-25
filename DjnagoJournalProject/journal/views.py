@@ -11,15 +11,18 @@ from django.core.paginator import Paginator
 from django.db.models import Q
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from . import ai as journal_ai
+from . import image_ai
 from . import voice_ai
 from .decorators import member_required
 from .forms import EntryForm, RappelQuotidienForm, ReminderForm, UnlockEntryForm
-from .models import EntreeJournal, NoteVocale, Notification, Rappel, Reminder
+from .image_jobs import queue_illustration
+from .models import EntreeJournal, ImageGeneree, NoteVocale, Notification, Rappel, Reminder
 from .voice_jobs import start_for_entry
 
 MOOD_ORDER = [choice.value for choice in EntreeJournal.Mood]
@@ -131,7 +134,7 @@ def dashboard(request):
         'moods': EntreeJournal.Mood.choices,
         'categories': EntreeJournal.Categorie.choices,
         'prompt_du_jour': _prompt_du_jour(request),
-        'ai_ready': journal_ai.gemini_configured(),
+        'ai_ready': journal_ai.llm_configured(),
     }
     return render(request, 'front/dashboard.html', context)
 
@@ -143,7 +146,7 @@ def _prompt_du_jour(request):
     cached = request.session.get(cache_key)
     if cached:
         return cached
-    if not journal_ai.gemini_configured():
+    if not journal_ai.llm_configured():
         return None
     try:
         prompt = journal_ai.prompt_du_jour(request.user, timezone.localdate())
@@ -164,11 +167,14 @@ def _ai_json(view):
     """Enveloppe JSON : erreurs IA → 503 avec message clair (jamais de faux résultat)."""
 
     def wrapper(request, *args, **kwargs):
-        if not journal_ai.gemini_configured():
+        if not journal_ai.llm_configured():
             return JsonResponse(
                 {
                     'ok': False,
-                    'error': 'Clé Gemini manquante. Créez-en une (gratuit) sur https://aistudio.google.com/apikey',
+                    'error': (
+                        'Clé LLM manquante. Groq 100% gratuit (sans CB) : '
+                        'https://console.groq.com/keys'
+                    ),
                 },
                 status=503,
             )
@@ -227,6 +233,18 @@ def entry_list(request):
         entries = entries.order_by('entry_date', 'created_at')
 
     page_obj = Paginator(entries, 10).get_page(request.GET.get('page'))
+    page_ids = [e.pk for e in page_obj.object_list]
+    illu_entry_ids = {
+        str(eid)
+        for eid in ImageGeneree.objects.filter(
+            entree_id__in=page_ids,
+            statut=ImageGeneree.Statut.TERMINEE,
+        )
+        .exclude(image='')
+        .values_list('entree_id', flat=True)
+    }
+    for entry in page_obj.object_list:
+        entry.has_illustration = str(entry.pk) in illu_entry_ids
     month_options = [
         {'value': d.strftime('%Y-%m'), 'label': f'{MONTHS[d.month - 1].capitalize()} {d.year}'}
         for d in sorted({d.replace(day=1) for d in all_entries.values_list('entry_date', flat=True)}, reverse=True)
@@ -333,6 +351,11 @@ def entry_detail(request, pk):
         note_vocale = entry.note_vocale
     except NoteVocale.DoesNotExist:
         note_vocale = None
+    illustrations = list(entry.illustrations.all()[:12])
+    principale = next((i for i in illustrations if i.est_principale and i.statut == ImageGeneree.Statut.TERMINEE), None)
+    if principale is None:
+        principale = next((i for i in illustrations if i.statut == ImageGeneree.Statut.TERMINEE and i.image), None)
+    mood_style = image_ai.suggest_style(mood=entry.mood, title=entry.title, content=entry.content)
     return render(
         request,
         'front/entry_detail.html',
@@ -341,14 +364,23 @@ def entry_detail(request, pk):
             'newer': newer,
             'older': older,
             'similar': similar,
-            'ai_ready': journal_ai.gemini_configured(),
+            'ai_ready': journal_ai.llm_configured(),
             'note_vocale': note_vocale,
             'voice_keys': {
+                'groq': voice_ai.groq_stt_configured(),
                 'hf': voice_ai.hf_configured(),
                 'assembly': voice_ai.assemblyai_configured(),
                 'hume': voice_ai.hume_configured(),
-                'gemini': journal_ai.gemini_configured(),
+                'gemini': journal_ai.llm_configured(),
+                'ready': voice_ai.transcription_ready(),
             },
+            'illustrations': illustrations,
+            'illustration_principale': principale,
+            'illustration_styles': ImageGeneree.Style.choices,
+            'suggested_style': mood_style,
+            'illu_quota_left': image_ai.quota_remaining(request.user),
+            'illu_quota_max': image_ai.monthly_quota_limit(),
+            'image_ready': image_ai.image_gen_ready(),
         },
     )
 
@@ -380,9 +412,14 @@ def entry_create(request):
         entry.save()
         form._apply_tags(entry)
         _save_embedding_best_effort(entry)
-        if entry.audio and (voice_ai.hf_configured() or voice_ai.assemblyai_configured()):
+        if entry.audio and voice_ai.transcription_ready():
             start_for_entry(entry)
-            messages.info(request, 'Transcription de la note vocale lancée en arrière-plan.')
+            messages.info(request, 'Transcription de la note vocale lancée en arrière-plan (Groq / AssemblyAI).')
+        elif entry.audio:
+            messages.warning(
+                request,
+                'Audio enregistré, mais aucune API de transcription. Ajoutez GROQ_API_KEY : https://console.groq.com/keys',
+            )
         messages.success(request, 'Votre entrée a été enregistrée dans votre journal privé.')
         return redirect(entry)
     return render(
@@ -391,8 +428,8 @@ def entry_create(request):
         {
             'form': form,
             'is_edit': False,
-            'ai_ready': journal_ai.gemini_configured(),
-            'voice_ready': voice_ai.hf_configured() or voice_ai.assemblyai_configured(),
+            'ai_ready': journal_ai.llm_configured(),
+            'voice_ready': voice_ai.transcription_ready(),
         },
     )
 
@@ -408,7 +445,7 @@ def entry_update(request, pk):
     if request.method == 'POST' and form.is_valid():
         entry = form.save()
         _save_embedding_best_effort(entry)
-        if entry.audio and (voice_ai.hf_configured() or voice_ai.assemblyai_configured()) and (
+        if entry.audio and voice_ai.transcription_ready() and (
             not had_audio or form.cleaned_data.get('audio')
         ):
             start_for_entry(entry, force=True)
@@ -422,8 +459,8 @@ def entry_update(request, pk):
             'form': form,
             'is_edit': True,
             'entry': entry,
-            'ai_ready': journal_ai.gemini_configured(),
-            'voice_ready': voice_ai.hf_configured() or voice_ai.assemblyai_configured(),
+            'ai_ready': journal_ai.llm_configured(),
+            'voice_ready': voice_ai.transcription_ready(),
         },
     )
 
@@ -695,7 +732,72 @@ def ai_refresh_prompt(request):
     return JsonResponse({'ok': True, 'prompt': prompt})
 
 
+@member_required
+@require_POST
+def ai_transcribe_audio(request):
+    """
+    Transcription immédiate d’un fichier audio (formulaire) → remplit le champ Contenu.
+    Utilise Groq Whisper / AssemblyAI (gratuit).
+    """
+    if not voice_ai.transcription_ready():
+        return JsonResponse(
+            {
+                'ok': False,
+                'error': 'Aucune API transcription. GROQ_API_KEY : https://console.groq.com/keys',
+            },
+            status=503,
+        )
+    upload = request.FILES.get('audio') or request.FILES.get('file')
+    if not upload:
+        return JsonResponse({'ok': False, 'error': 'Aucun fichier audio reçu.'}, status=400)
+
+    import tempfile
+    from pathlib import Path
+
+    suffix = Path(getattr(upload, 'name', '') or 'note.webm').suffix or '.webm'
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            for chunk in upload.chunks():
+                tmp.write(chunk)
+            tmp_path = Path(tmp.name)
+        try:
+            result = voice_ai.transcribe_best_effort(tmp_path)
+        finally:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+    except journal_ai.AIUnavailable as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=503)
+    except Exception as exc:
+        return JsonResponse({'ok': False, 'error': f'Transcription impossible : {exc}'}, status=500)
+
+    text = (result.get('text') or '').strip()
+    if not text:
+        return JsonResponse(
+            {'ok': False, 'error': 'Aucune parole détectée. Réessayez en parlant plus clairement.'},
+            status=422,
+        )
+    # Nettoyage léger si LLM dispo (sinon texte Whisper brut complet)
+    cleaned = text
+    if journal_ai.llm_configured():
+        try:
+            cleaned = voice_ai.nettoyer_transcription(text, result.get('language') or '')
+        except journal_ai.AIUnavailable:
+            cleaned = text
+    return JsonResponse(
+        {
+            'ok': True,
+            'text': cleaned or text,
+            'text_brut': text,
+            'language': result.get('language') or '',
+            'source': result.get('source') or '',
+        }
+    )
+
+
 def _note_payload(note: NoteVocale):
+    sentiment = voice_ai.normalize_sentiment(note.sentiment_voix or {})
     return {
         'id': str(note.pk),
         'statut': note.statut,
@@ -706,7 +808,7 @@ def _note_payload(note: NoteVocale):
         'transcription_corrigee': note.transcription_corrigee,
         'resume': note.resume,
         'diarisation': note.diarisation or [],
-        'sentiment_voix': note.sentiment_voix or {},
+        'sentiment_voix': sentiment,
         'erreur': note.erreur,
         'est_prete': note.est_prete,
     }
@@ -728,11 +830,11 @@ def note_vocale_retranscribe(request, pk):
     entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
     if not entry.audio:
         return JsonResponse({'ok': False, 'error': 'Aucun audio sur cette entrée.'}, status=400)
-    if not (voice_ai.hf_configured() or voice_ai.assemblyai_configured()):
+    if not voice_ai.transcription_ready():
         return JsonResponse(
             {
                 'ok': False,
-                'error': 'Configurez HF_TOKEN ou ASSEMBLYAI_API_KEY pour transcire.',
+                'error': 'Aucune API transcription. GROQ_API_KEY gratuite : https://console.groq.com/keys',
             },
             status=503,
         )
@@ -764,3 +866,174 @@ def note_vocale_save_text(request, pk):
             fused = texte if not entry.content else f'{entry.content.strip()}\n\n{texte}'
         EntreeJournal.objects.filter(pk=entry.pk).update(content=fused)
     return JsonResponse({'ok': True, 'note': _note_payload(note)})
+
+
+def _illu_payload(illu: ImageGeneree, request=None):
+    url = ''
+    if illu.image and illu.statut == ImageGeneree.Statut.TERMINEE:
+        url = reverse('journal:illustration_media', args=[illu.pk])
+    return {
+        'id': str(illu.pk),
+        'prompt': illu.prompt,
+        'style': illu.style,
+        'style_label': illu.get_style_display(),
+        'statut': illu.statut,
+        'statut_label': illu.get_statut_display(),
+        'erreur': illu.erreur,
+        'est_principale': illu.est_principale,
+        'source': illu.source,
+        'url': url,
+        'created_at': illu.created_at.isoformat() if illu.created_at else '',
+    }
+
+
+@member_required
+def illustrations_gallery(request):
+    qs = ImageGeneree.objects.filter(
+        entree__author=request.user,
+        statut=ImageGeneree.Statut.TERMINEE,
+    ).select_related('entree').exclude(image='')
+    page_obj = Paginator(qs, 24).get_page(request.GET.get('page'))
+    return render(
+        request,
+        'front/illustrations.html',
+        {
+            'page_obj': page_obj,
+            'quota_left': image_ai.quota_remaining(request.user),
+            'quota_max': image_ai.monthly_quota_limit(),
+        },
+    )
+
+
+def _illu_content_type(illu: ImageGeneree) -> str:
+    name = (getattr(illu.image, 'name', '') or '').lower()
+    if name.endswith('.webp'):
+        return 'image/webp'
+    if name.endswith('.jpg') or name.endswith('.jpeg'):
+        return 'image/jpeg'
+    return 'image/png'
+
+
+@member_required
+def illustration_media(request, pk):
+    illu = get_object_or_404(ImageGeneree, pk=pk, entree__author=request.user)
+    if not illu.image:
+        raise Http404
+    try:
+        return FileResponse(illu.image.open('rb'), content_type=_illu_content_type(illu))
+    except FileNotFoundError as exc:
+        raise Http404 from exc
+
+
+@member_required
+@require_POST
+def illustration_suggest_style(request, pk):
+    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
+    data = image_ai.suggest_style(mood=entry.mood, title=entry.title, content=entry.content)
+    return JsonResponse({'ok': True, **data})
+
+
+@member_required
+@require_POST
+def illustration_build_prompt(request, pk):
+    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
+    body = _json_body(request)
+    style = body.get('style') or image_ai.MOOD_TO_STYLE.get(entry.mood) or ImageGeneree.Style.ILLUSTRATION
+    if style not in dict(ImageGeneree.Style.choices):
+        style = ImageGeneree.Style.ILLUSTRATION
+    try:
+        prompt = image_ai.build_prompt_from_entry(
+            title=entry.title,
+            content=entry.content,
+            mood=entry.mood,
+            tags=entry.tag_list,
+            style=style,
+        )
+    except journal_ai.AIUnavailable as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=503)
+    return JsonResponse({'ok': True, 'prompt': prompt, 'style': style})
+
+
+@member_required
+@require_POST
+def illustration_generate(request, pk):
+    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
+    if image_ai.quota_remaining(request.user) <= 0:
+        return JsonResponse(
+            {
+                'ok': False,
+                'error': f'Quota mensuel atteint ({image_ai.monthly_quota_limit()} illustrations).',
+            },
+            status=429,
+        )
+    body = _json_body(request)
+    style = body.get('style') or ImageGeneree.Style.ILLUSTRATION
+    if style not in dict(ImageGeneree.Style.choices):
+        style = ImageGeneree.Style.ILLUSTRATION
+    prompt = (body.get('prompt') or '').strip()
+    if not prompt:
+        try:
+            prompt = image_ai.build_prompt_from_entry(
+                title=entry.title,
+                content=entry.content,
+                mood=entry.mood,
+                tags=entry.tag_list,
+                style=style,
+            )
+        except journal_ai.AIUnavailable as exc:
+            return JsonResponse({'ok': False, 'error': str(exc)}, status=503)
+        if not prompt:
+            return JsonResponse(
+                {'ok': False, 'error': 'Écrivez un prompt ou remplissez le titre / contenu de l’entrée.'},
+                status=400,
+            )
+
+    illu = ImageGeneree.objects.create(
+        entree=entry,
+        prompt=prompt,
+        style=style,
+        statut=ImageGeneree.Statut.EN_ATTENTE,
+    )
+    queue_illustration(str(illu.pk))
+    return JsonResponse(
+        {
+            'ok': True,
+            'illustration': _illu_payload(illu, request),
+            'quota_left': image_ai.quota_remaining(request.user),
+        }
+    )
+
+
+@member_required
+def illustration_status(request, pk):
+    illu = get_object_or_404(ImageGeneree, pk=pk, entree__author=request.user)
+    return JsonResponse({'ok': True, 'illustration': _illu_payload(illu, request)})
+
+
+@member_required
+@require_POST
+def illustration_set_main(request, pk):
+    illu = get_object_or_404(ImageGeneree, pk=pk, entree__author=request.user)
+    if illu.statut != ImageGeneree.Statut.TERMINEE or not illu.image:
+        return JsonResponse({'ok': False, 'error': 'Illustration pas prête.'}, status=400)
+    ImageGeneree.objects.filter(entree=illu.entree, est_principale=True).update(est_principale=False)
+    illu.est_principale = True
+    illu.save(update_fields=['est_principale', 'updated_at'])
+    return JsonResponse({'ok': True, 'illustration': _illu_payload(illu, request)})
+
+
+@member_required
+def illustration_download(request, pk):
+    illu = get_object_or_404(ImageGeneree, pk=pk, entree__author=request.user)
+    if not illu.image:
+        raise Http404
+    name = (getattr(illu.image, 'name', '') or '').lower()
+    ext = 'webp' if name.endswith('.webp') else 'jpg' if name.endswith(('.jpg', '.jpeg')) else 'png'
+    try:
+        return FileResponse(
+            illu.image.open('rb'),
+            as_attachment=True,
+            filename=f'illustration-{illu.pk}.{ext}',
+        )
+    except FileNotFoundError as exc:
+        raise Http404 from exc

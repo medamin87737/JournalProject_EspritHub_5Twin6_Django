@@ -35,7 +35,11 @@
       </div>
     </fieldset>
 
-    <section class="recorder" id="enregistreur" data-recorder data-audio-input="{{ form.audio.id_for_label }}" data-text-input="{{ form.content.id_for_label }}" aria-labelledby="recorder-title">
+    <section class="recorder" id="enregistreur" data-recorder
+      data-audio-input="{{ form.audio.id_for_label }}"
+      data-text-input="{{ form.content.id_for_label }}"
+      {% if voice_ready %}data-transcribe-url="{% url 'journal:ai_transcribe' %}"{% endif %}
+      aria-labelledby="recorder-title">
       <div class="recorder-head">
         <span class="recorder-icon"><i data-lucide="mic" aria-hidden="true"></i></span>
         <div>
@@ -49,17 +53,16 @@
         <button type="button" class="btn btn-cta recorder-stop" data-rec-stop hidden><span class="rec-dot" aria-hidden="true"></span>Arrêter</button>
         <button type="button" class="btn btn-ghost" data-rec-discard hidden><i data-lucide="trash-2" aria-hidden="true"></i>Supprimer l’enregistrement</button>
         <label class="check-label recorder-dictate">
-          <input type="checkbox" class="check" data-rec-dictate checked>
-          <span>Transcrire ma voix dans le texte (dictée)</span>
+          <input type="checkbox" class="check" data-rec-fill-content {% if voice_ready %}checked{% endif %} {% if not voice_ready %}disabled{% endif %}>
+          <span>Remplir le contenu avec la transcription complète (Whisper)</span>
         </label>
       </div>
       <audio class="recorder-player" data-rec-player controls hidden></audio>
-      <p class="help" data-rec-dictate-note hidden>La dictée n’est pas disponible dans ce navigateur ; l’audio sera tout de même enregistré. Elle fonctionne notamment avec Chrome et Edge.</p>
       <p class="alert alert-warning small" data-rec-unsupported hidden><i data-lucide="mic-off" aria-hidden="true"></i><span class="alert-body">L’enregistrement n’est pas pris en charge ici. Vous pouvez importer un fichier audio dans la section « Médias ».</span></p>
       {% if voice_ready %}
-      <p class="help"><i data-lucide="sparkles" aria-hidden="true"></i> Après enregistrement, Whisper (Hugging Face) transcira la note en arrière-plan (FR / AR / EN).</p>
+      <p class="help"><i data-lucide="sparkles" aria-hidden="true"></i> À l’arrêt : Groq Whisper transcrit <strong>tout</strong> l’audio et remplit le champ Contenu (FR / AR / EN).</p>
       {% else %}
-      <p class="help muted">Pour la transcription auto, ajoutez <code>HF_TOKEN</code> — <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">obtenir un token gratuit</a>.</p>
+      <p class="help muted">Pour remplir le contenu auto, ajoutez <code>GROQ_API_KEY</code> — <a href="https://console.groq.com/keys" target="_blank" rel="noopener">clé 100% gratuite</a>.</p>
       {% endif %}
     </section>
 
@@ -75,7 +78,7 @@
         <span class="ai-assist-icon"><i data-lucide="sparkles" aria-hidden="true"></i></span>
         <div>
           <h2 id="ai-assist-title" class="card-title">Aide Gemini</h2>
-          <p class="muted small">{% if ai_ready %}Suggestions réelles à partir de votre texte — vous validez avant d’appliquer.{% else %}Configurez <code>GEMINI_API_KEY</code> (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">clé gratuite</a>) pour activer l’IA.{% endif %}</p>
+          <p class="muted small">{% if ai_ready %}Suggestions réelles à partir de votre texte — vous validez avant d’appliquer.{% else %}Ajoutez <code>GROQ_API_KEY</code> (<a href="https://console.groq.com/keys" target="_blank" rel="noopener">100% gratuit, sans CB</a>) pour activer l’IA.{% endif %}</p>
         </div>
       </div>
       <div class="ai-assist-actions">

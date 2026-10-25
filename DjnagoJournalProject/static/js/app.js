@@ -200,7 +200,7 @@
     });
   }
 
-  /* ---------- Voice recorder + browser dictation ---------- */
+  /* ---------- Voice recorder + Groq Whisper fill Contenu ---------- */
   function formatTime(seconds) {
     const m = Math.floor(seconds / 60);
     const s = Math.floor(seconds % 60);
@@ -218,54 +218,71 @@
     const timer = $("[data-rec-timer]", root);
     const status = $("[data-rec-status]", root);
     const player = $("[data-rec-player]", root);
-    const dictateToggle = $("[data-rec-dictate]", root);
+    const fillToggle = $("[data-rec-fill-content]", root);
     const unsupported = $("[data-rec-unsupported]", root);
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const transcribeUrl = root.dataset.transcribeUrl || "";
 
     if (!navigator.mediaDevices || !window.MediaRecorder) {
       startBtn.disabled = true;
       unsupported.hidden = false;
       return;
     }
-    if (!SpeechRecognition && dictateToggle) {
-      dictateToggle.disabled = true;
-      dictateToggle.closest("label").title = "La dictée n’est pas disponible dans ce navigateur.";
-      $("[data-rec-dictate-note]", root).hidden = false;
-    }
 
-    let recorder, stream, chunks = [], startedAt = 0, ticker, recognition;
+    let recorder, stream, chunks = [], startedAt = 0, ticker;
 
     function setState(state) {
       root.dataset.state = state;
-      startBtn.hidden = state === "recording";
+      startBtn.hidden = state === "recording" || state === "transcribing";
       stopBtn.hidden = state !== "recording";
       discardBtn.hidden = state !== "recorded";
       player.hidden = state !== "recorded";
+      startBtn.disabled = state === "transcribing";
     }
 
-    function startDictation() {
-      if (!SpeechRecognition || !dictateToggle || !dictateToggle.checked || !textArea) return;
-      recognition = new SpeechRecognition();
-      recognition.lang = document.documentElement.lang === "fr" ? "fr-FR" : document.documentElement.lang;
-      recognition.continuous = true;
-      recognition.interimResults = false;
-      recognition.onresult = (event) => {
-        for (let i = event.resultIndex; i < event.results.length; i += 1) {
-          if (event.results[i].isFinal) {
-            const text = event.results[i][0].transcript.trim();
-            if (text) {
-              textArea.value = (textArea.value.trim() ? `${textArea.value.trim()} ` : "") + text;
-              textArea.dispatchEvent(new Event("input", { bubbles: true }));
-            }
-          }
+    async function fillContentFromWhisper(file) {
+      if (!transcribeUrl || !fillToggle || !fillToggle.checked || !textArea) return;
+      status.textContent = "Transcription complète en cours (Whisper)…";
+      setState("transcribing");
+      const body = new FormData();
+      body.append("audio", file, file.name);
+      try {
+        const response = await fetch(transcribeUrl, {
+          method: "POST",
+          headers: { "X-CSRFToken": csrfToken(), Accept: "application/json" },
+          credentials: "same-origin",
+          body,
+        });
+        let data = {};
+        try {
+          data = await response.json();
+        } catch (_) {
+          data = {};
         }
-      };
-      recognition.onerror = (event) => {
-        if (event.error !== "no-speech" && event.error !== "aborted") {
-          status.textContent = "La dictée s’est interrompue. L’enregistrement audio continue.";
+        if (!response.ok || data.ok === false) {
+          throw new Error(data.error || "La transcription a échoué.");
         }
-      };
-      try { recognition.start(); } catch (error) { recognition = null; }
+        const transcript = (data.text || "").trim();
+        if (!transcript) {
+          status.textContent = "Aucune parole détectée. Réessayez en parlant clairement.";
+          setState("recorded");
+          return;
+        }
+        const existing = (textArea.value || "").trim();
+        // Remplace la dictée partielle éventuelle : si le contenu est vide ou très court, on met le texte Whisper complet.
+        // Sinon on ajoute la transcription complète en dessous pour ne rien perdre.
+        if (!existing) {
+          textArea.value = transcript;
+        } else if (transcript.includes(existing) || existing.length < 40) {
+          textArea.value = transcript;
+        } else if (!existing.includes(transcript)) {
+          textArea.value = `${existing}\n\n${transcript}`;
+        }
+        textArea.dispatchEvent(new Event("input", { bubbles: true }));
+        status.textContent = `Transcription complète prête (${data.source || "Whisper"}). Vérifiez le champ Contenu.`;
+      } catch (error) {
+        status.textContent = error.message || "Transcription impossible. L’audio est quand même joint.";
+      }
+      setState("recorded");
     }
 
     startBtn.addEventListener("click", async () => {
@@ -276,9 +293,14 @@
         return;
       }
       chunks = [];
-      recorder = new MediaRecorder(stream);
+      const preferred = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/webm")
+          ? "audio/webm"
+          : "";
+      recorder = preferred ? new MediaRecorder(stream, { mimeType: preferred }) : new MediaRecorder(stream);
       recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
-      recorder.onstop = () => {
+      recorder.onstop = async () => {
         stream.getTracks().forEach((track) => track.stop());
         const type = recorder.mimeType || "audio/webm";
         const extension = type.includes("ogg") ? "ogg" : type.includes("mp4") ? "m4a" : "webm";
@@ -289,25 +311,24 @@
           transfer.items.add(file);
           fileInput.files = transfer.files;
           fileInput.dispatchEvent(new Event("change", { bubbles: true }));
-          status.textContent = "Note vocale prête. Elle sera enregistrée avec l’entrée.";
+          status.textContent = "Note vocale prête.";
         } catch (error) {
           status.textContent = "Votre navigateur ne permet pas de joindre l’enregistrement automatiquement. Importez un fichier audio.";
         }
         player.src = URL.createObjectURL(blob);
         setState("recorded");
+        await fillContentFromWhisper(file);
       };
-      recorder.start();
+      recorder.start(1000);
       startedAt = Date.now();
       timer.textContent = "00:00";
       ticker = window.setInterval(() => { timer.textContent = formatTime((Date.now() - startedAt) / 1000); }, 500);
-      status.textContent = "Enregistrement en cours…";
+      status.textContent = "Enregistrement en cours… Parlez clairement, puis Arrêter.";
       setState("recording");
-      startDictation();
     });
 
     stopBtn.addEventListener("click", () => {
       window.clearInterval(ticker);
-      if (recognition) { recognition.stop(); recognition = null; }
       if (recorder && recorder.state !== "inactive") recorder.stop();
     });
 
@@ -519,10 +540,22 @@
     }
     if (meta) {
       const bits = [];
-      if (note.langue_label) bits.push(`Langue : ${note.langue_label}`);
-      const label = note.sentiment_voix && note.sentiment_voix.label;
-      if (label) bits.push(`Sentiment voix : ${label}`);
-      meta.innerHTML = bits.map((b) => `<span>${b}</span>`).join("");
+      if (note.langue_label) {
+        bits.push(`<span class="voice-chip">Langue : ${note.langue_label}</span>`);
+      }
+      const sent = note.sentiment_voix || {};
+      const label = sent.label || "";
+      const key = sent.key || sent.label_en || "neutral";
+      const raison = sent.raison ? ` <small> — ${sent.raison}</small>` : "";
+      if (label) {
+        bits.push(
+          `<span class="voice-sentiment is-${key}" data-voice-sentiment>` +
+            `<i data-lucide="heart-pulse" aria-hidden="true"></i>` +
+            `Sentiment voix : <strong>${label}</strong>${raison}</span>`
+        );
+      }
+      meta.innerHTML = bits.join("");
+      refreshIcons();
     }
     if (dia && speakers) {
       const list = note.diarisation || [];
@@ -543,6 +576,8 @@
     const saveUrl = root.dataset.saveUrl;
     let timer = null;
 
+    let lastStatut = $("[data-voice-status]", root)?.textContent || "";
+
     async function poll() {
       if (!statusUrl) return;
       try {
@@ -552,7 +587,16 @@
           applyVoiceNote(root, data.note);
           if (data.note.statut === "en_cours" || data.note.statut === "en_attente") {
             timer = window.setTimeout(poll, 2500);
+          } else if (
+            data.note.statut === "terminee" &&
+            /cours|attente/i.test(lastStatut) &&
+            (data.note.transcription_corrigee || data.note.transcription_brute)
+          ) {
+            // Recharge pour afficher le texte fusionné dans l’entrée
+            window.location.reload();
+            return;
           }
+          lastStatut = data.note.statut_label || data.note.statut || lastStatut;
         }
       } catch (_) {
         timer = window.setTimeout(poll, 4000);
@@ -606,6 +650,145 @@
     }
   }
 
+  function initIlluPanel() {
+    const root = $("[data-illu-panel]");
+    if (!root) return;
+    const status = $("[data-illu-status]", root);
+    const promptEl = $("[data-illu-prompt]", root);
+    const quotaEl = $("[data-illu-quota]", root);
+    const hero = $("[data-illu-hero]", root);
+    const history = $("[data-illu-history]", root);
+    const grid = history ? $(".illu-grid", history) : null;
+    let pollTimer = null;
+
+    function selectedStyle() {
+      const checked = root.querySelector("[data-illu-style]:checked");
+      return checked ? checked.value : "illustration";
+    }
+
+    function setStatus(msg, isError) {
+      if (!status) return;
+      status.textContent = msg || "";
+      status.classList.toggle("is-error", Boolean(isError));
+    }
+
+    function showImage(url) {
+      if (!hero || !url) return;
+      hero.hidden = false;
+      hero.removeAttribute("hidden");
+      hero.src = url;
+      const wrap = hero.closest(".illu-hero");
+      if (wrap) {
+        wrap.classList.remove("is-empty");
+        const empty = $("[data-illu-empty]", wrap);
+        if (empty) empty.hidden = true;
+        const badge = $(".illu-badge", wrap);
+        if (badge) {
+          badge.hidden = false;
+          badge.removeAttribute("hidden");
+        }
+      }
+    }
+
+    async function pollStatus(id) {
+      const base = (root.dataset.statusBase || "/espace/illustrations/").replace(/\/?$/, "/");
+      const url = `${base}${id}/statut/`;
+      try {
+        const response = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } });
+        const data = await response.json();
+        const illu = data.illustration;
+        if (!illu) return;
+        if (illu.statut === "en_cours" || illu.statut === "en_attente") {
+          setStatus(`Génération ${illu.statut_label.toLowerCase()}… (peut prendre 30–90 s)`);
+          pollTimer = window.setTimeout(() => pollStatus(id), 3000);
+          return;
+        }
+        if (illu.statut === "terminee" && illu.url) {
+          setStatus(`Illustration prête (${illu.style_label}).`);
+          showImage(illu.url + "?t=" + Date.now());
+          if (history) history.hidden = false;
+          if (grid) {
+            const card = document.createElement("article");
+            card.className = "illu-card is-main";
+            card.innerHTML =
+              `<img src="${illu.url}?t=${Date.now()}" alt="">` +
+              `<span class="illu-badge illu-badge-sm">IA · ${illu.style_label}</span>` +
+              `<div class="illu-card-actions"><a class="btn btn-ghost btn-sm" href="/espace/illustrations/${illu.id}/telecharger/" download>Télécharger</a></div>`;
+            grid.prepend(card);
+          }
+          refreshIcons();
+          return;
+        }
+        setStatus(illu.erreur || "Génération en erreur.", true);
+      } catch (error) {
+        setStatus(error.message || "Erreur de suivi.", true);
+      }
+    }
+
+    root.addEventListener("change", (event) => {
+      if (!event.target.matches("[data-illu-style]")) return;
+      $$(".illu-style", root).forEach((el) => el.classList.toggle("is-active", el.querySelector("input")?.checked));
+    });
+
+    $("[data-illu-suggest]", root)?.addEventListener("click", async (event) => {
+      const btn = event.currentTarget;
+      btn.disabled = true;
+      setStatus("Suggestion de style…");
+      try {
+        const data = await postJson(root.dataset.suggestUrl, {});
+        const radio = root.querySelector(`[data-illu-style][value="${data.style}"]`);
+        if (radio) {
+          radio.checked = true;
+          radio.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        const hint = $("[data-illu-style-hint]", root);
+        if (hint && data.raison) hint.textContent = `Suggestion humeur : ${data.raison}`;
+        setStatus(`Style suggéré : ${data.style_label}`);
+      } catch (error) {
+        setStatus(error.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("[data-illu-prompt-btn]", root)?.addEventListener("click", async (event) => {
+      const btn = event.currentTarget;
+      btn.disabled = true;
+      setStatus("Création du prompt…");
+      try {
+        const data = await postJson(root.dataset.promptUrl, { style: selectedStyle() });
+        if (promptEl) promptEl.value = data.prompt || "";
+        setStatus("Prompt prêt — vous pouvez le modifier avant de générer.");
+      } catch (error) {
+        setStatus(error.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("[data-illu-generate]", root)?.addEventListener("click", async (event) => {
+      const btn = event.currentTarget;
+      btn.disabled = true;
+      setStatus("Lancement de la génération…");
+      window.clearTimeout(pollTimer);
+      try {
+        const data = await postJson(root.dataset.generateUrl, {
+          style: selectedStyle(),
+          prompt: promptEl ? promptEl.value : "",
+        });
+        if (quotaEl && typeof data.quota_left === "number") quotaEl.textContent = String(data.quota_left);
+        const id = data.illustration && data.illustration.id;
+        if (id) pollStatus(id);
+        else setStatus("Génération lancée.");
+      } catch (error) {
+        setStatus(error.message, true);
+        btn.disabled = false;
+      } finally {
+        window.setTimeout(() => { btn.disabled = false; }, 1500);
+      }
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     refreshIcons();
     $$("a.is-active").forEach((link) => link.setAttribute("aria-current", "page"));
@@ -623,6 +806,7 @@
     initAiForm();
     initAiPrompt();
     initVoicePanel();
+    initIlluPanel();
   });
 })();
 

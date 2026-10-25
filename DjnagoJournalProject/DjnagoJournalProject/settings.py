@@ -170,13 +170,25 @@ DEFAULT_FROM_EMAIL = 'EspritHub <no-reply@esprithub.local>'
 
 MESSAGE_TAGS = {message_constants.ERROR: 'error'}
 
-# Gemini (Google AI Studio — gratuit avec quota). Ne jamais committer la clé.
+# Gemini (Google AI Studio — gratuit mais quota journalier limité).
 # https://aistudio.google.com/apikey
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
 
-# Hugging Face — Whisper (transcription Module 2)
-# https://huggingface.co/settings/tokens  (permission « Make calls to Inference Providers »)
+# Groq — LLM texte 100% gratuit (sans carte bancaire), fallback si Gemini en 429
+# https://console.groq.com/keys
+GROQ_API_KEY = os.environ.get('GROQ_API_KEY', '')
+
+# Hugging Face — Whisper (crédits Inference limités / souvent payants)
+# Désactivé par défaut. Pour forcer : USE_HF_WHISPER=1
+# https://huggingface.co/settings/tokens
 HF_TOKEN = os.environ.get('HF_TOKEN', '') or os.environ.get('HUGGINGFACE_TOKEN', '')
+USE_HF_WHISPER = os.environ.get('USE_HF_WHISPER', '0')
+
+# Module 4 — illustrations IA 100 % gratuites via AI Horde (pas de HF / Pollinations)
+# Quota de générations réussies par mois calendaire
+ILLUSTRATION_MONTHLY_QUOTA = int(os.environ.get('ILLUSTRATION_MONTHLY_QUOTA', '30'))
+# Clé anonyme 0000000000 = gratuit. Compte gratuit optionnel : https://stablehorde.net/register
+AI_HORDE_API_KEY = os.environ.get('AI_HORDE_API_KEY', '0000000000')
 
 # AssemblyAI — diarisation (locuteurs) + sentiment fallback
 # https://www.assemblyai.com/dashboard/signup

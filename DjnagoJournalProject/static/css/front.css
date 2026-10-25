@@ -209,8 +209,81 @@
 .voice-status.badge-en_cours { background: var(--cobalt-50); color: var(--cobalt); }
 .voice-status.badge-terminee { background: #e7f6ed; color: #0f6b3a; }
 .voice-status.badge-erreur { background: var(--cherry-50); color: var(--cherry); }
-.voice-meta { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+.voice-meta { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.voice-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: var(--r-pill);
+  background: var(--sand); border: 1px solid var(--border);
+  font-size: var(--fs-xs); color: var(--text-muted); font-weight: 600;
+}
+.voice-sentiment {
+  display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 14px; border-radius: var(--r-md);
+  border: 1px solid var(--border); background: var(--surface);
+  font-size: var(--fs-sm); color: var(--text);
+}
+.voice-sentiment strong { font-weight: 800; }
+.voice-sentiment small { color: var(--text-muted); font-weight: 500; }
+.voice-sentiment [data-lucide], .voice-sentiment .lucide { width: 16px; height: 16px; }
+.voice-sentiment.is-positive { background: #e7f6ed; border-color: #b7e4c7; color: #0f6b3a; }
+.voice-sentiment.is-negative { background: var(--cherry-50); border-color: #f5b5b5; color: var(--cherry); }
+.voice-sentiment.is-neutral { background: var(--cobalt-50); border-color: var(--cobalt-100); color: var(--cobalt); }
+.voice-sentiment.is-pending { background: var(--sand); color: var(--text-muted); }
 .voice-transcription { width: 100%; min-height: 120px; resize: vertical; font: inherit; }
+
+/* Module 4 — Illustrations IA */
+.illu-panel {
+  margin-top: var(--sp-6); display: grid; gap: var(--sp-4);
+  padding: var(--sp-5); border-radius: var(--r-lg);
+  border: 1px solid var(--border); background: var(--surface);
+}
+.illu-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sp-3); }
+.illu-hero {
+  position: relative; margin: 0; border-radius: var(--r-md); overflow: hidden;
+  background: var(--sand); min-height: 180px; display: grid; place-items: center;
+}
+.illu-hero img { width: 100%; max-height: 420px; object-fit: cover; display: block; }
+.illu-hero.is-empty { padding: var(--sp-6); }
+.illu-badge {
+  position: absolute; left: 12px; top: 12px; z-index: 1;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 10px; border-radius: var(--r-pill);
+  background: rgba(7, 12, 74, .82); color: #fff;
+  font-size: var(--fs-xs); font-weight: 700;
+}
+.illu-badge-sm { left: 8px; top: 8px; font-size: 10px; padding: 4px 8px; }
+.illu-form { display: grid; gap: var(--sp-3); }
+.illu-styles { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.illu-style {
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px;
+  border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--sand);
+  cursor: pointer; font-size: var(--fs-xs); font-weight: 700; color: var(--text-muted);
+}
+.illu-style input { accent-color: var(--cobalt); }
+.illu-style.is-active, .illu-style:has(input:checked) {
+  border-color: var(--cobalt); background: var(--cobalt-50); color: var(--cobalt);
+}
+.illu-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.illu-history { display: grid; gap: var(--sp-3); }
+.illu-grid, .illu-gallery {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--sp-3);
+}
+.illu-card, .illu-gallery-card {
+  position: relative; border-radius: var(--r-md); overflow: hidden;
+  border: 1px solid var(--border); background: var(--sand); text-decoration: none; color: inherit;
+}
+.illu-card img, .illu-gallery-card img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+.illu-card.is-main { outline: 2px solid var(--cobalt); }
+.illu-card-pending { padding: var(--sp-4); font-size: var(--fs-xs); color: var(--text-muted); min-height: 120px; }
+.illu-card-actions { padding: var(--sp-2); }
+.illu-gallery-copy { padding: var(--sp-3); display: grid; gap: 4px; }
+.illu-gallery-copy strong { font-size: var(--fs-sm); }
+.illu-gallery-copy small { color: var(--text-muted); font-size: var(--fs-xs); }
+.badge-illu {
+  background: color-mix(in srgb, var(--cobalt) 12%, transparent);
+  color: var(--cobalt);
+  border: 1px solid color-mix(in srgb, var(--cobalt) 28%, transparent);
+}
 .voice-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .voice-diarisation ul { margin: 0; padding-left: 1.1rem; display: grid; gap: 6px; font-size: var(--fs-sm); }
 .voice-resume { margin: 0; font-size: var(--fs-sm); }

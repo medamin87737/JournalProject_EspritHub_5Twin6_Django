@@ -1,0 +1,40 @@
+{% extends "front/base.html" %}
+{% block title %}Illustrations IA{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Module 4</span>
+    <h1>Galerie d’illustrations IA</h1>
+    <p class="muted">Images 100 % gratuites (AI Horde), distinctes des vraies photos. Quota : {{ quota_left }} / {{ quota_max }} ce mois.</p>
+  </div>
+</header>
+
+{% if page_obj.object_list %}
+<div class="illu-gallery">
+  {% for illu in page_obj %}
+  <a class="illu-gallery-card" href="{{ illu.entree.get_absolute_url }}">
+    <img src="{% url 'journal:illustration_media' illu.pk %}" alt="" loading="lazy">
+    <span class="illu-badge"><i data-lucide="sparkles" aria-hidden="true"></i> Illustration IA</span>
+    <div class="illu-gallery-copy">
+      <strong>{{ illu.entree.title }}</strong>
+      <small>{{ illu.get_style_display }} · {{ illu.created_at|date:"j M Y" }}</small>
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% if page_obj.has_other_pages %}
+<nav class="pager" aria-label="Pagination">
+  {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}">Précédent</a>{% endif %}
+  <span>Page {{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+  {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">Suivant</a>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<div class="card empty">
+  <span class="empty-icon"><i data-lucide="palette" aria-hidden="true"></i></span>
+  <h3>Pas encore d’illustration</h3>
+  <p>Ouvrez une entrée de journal et générez une image IA (3 styles).</p>
+  <a class="btn btn-cta" href="{% url 'journal:entry_list' %}">Mon journal</a>
+</div>
+{% endif %}
+{% endblock %}

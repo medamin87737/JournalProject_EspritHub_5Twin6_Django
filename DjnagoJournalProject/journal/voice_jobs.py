@@ -104,12 +104,13 @@ def process_note_vocale(note_id, *, force=False):
             note.save(update_fields=['diarisation', 'updated_at'])
 
         no_speech = not note.transcription_brute.strip()
+        cleaned = ''
         if no_speech:
             note.transcription_corrigee = ''
             note.resume = ''
             note.save(update_fields=['transcription_corrigee', 'resume', 'updated_at'])
         else:
-            # 2) Nettoyage Gemini (sinon texte brut)
+            # 2) Nettoyage LLM (sinon texte brut)
             try:
                 cleaned = voice_ai.nettoyer_transcription(note.transcription_brute, note.langue_detectee)
             except AIUnavailable:
@@ -117,24 +118,28 @@ def process_note_vocale(note_id, *, force=False):
             note.transcription_corrigee = cleaned
             note.save(update_fields=['transcription_corrigee', 'updated_at'])
 
-            # 3) Résumé Gemini
+            # 3) Résumé LLM
             try:
                 note.resume = voice_ai.resumer_note_vocale(cleaned, note.langue_detectee)
             except AIUnavailable:
                 note.resume = ''
             note.save(update_fields=['resume', 'updated_at'])
 
-        # 4) Fusion dans le contenu de l’entrée (toujours, même sans Gemini)
-        fused = voice_ai.fusionner_texte_entree(entry.content, cleaned)
-        if fused != entry.content:
-            EntreeJournal.objects.filter(pk=entry.pk).update(content=fused)
-            entry.content = fused
+            # 4) Fusion dans le contenu de l’entrée
+            fused = voice_ai.fusionner_texte_entree(entry.content, cleaned)
+            if fused != entry.content:
+                EntreeJournal.objects.filter(pk=entry.pk).update(content=fused)
+                entry.content = fused
 
-        # 5) Diarisation AssemblyAI si pas déjà faite via fallback
-        if not note.diarisation and voice_ai.assemblyai_configured():
+        # 5) Diarisation + sentiments AssemblyAI (si pas déjà fournis)
+        need_assembly = voice_ai.assemblyai_configured() and (
+            not note.diarisation or not assembly_raw_sentiments
+        )
+        if need_assembly:
             try:
                 dia = voice_ai.diariser_assemblyai(audio_path)
-                note.diarisation = dia.get('utterances') or []
+                if not note.diarisation:
+                    note.diarisation = dia.get('utterances') or []
                 if not note.langue_detectee and dia.get('language'):
                     code = (dia['language'] or '')[:2].lower()
                     if code in dict(NoteVocale.Langue.choices):
@@ -143,15 +148,18 @@ def process_note_vocale(note_id, *, force=False):
                 assembly_sentiment = voice_ai.sentiment_from_assembly(assembly_raw_sentiments)
                 note.save(update_fields=['diarisation', 'langue_detectee', 'updated_at'])
             except AIUnavailable as exc:
-                logger.warning('Diarisation ignorée : %s', exc)
+                logger.warning('Diarisation/sentiment AssemblyAI ignoré : %s', exc)
 
-        # 6) Sentiment / prosodie (Hume si possible, sinon AssemblyAI)
+        # 6) Sentiment voix clair (AssemblyAI → Groq sur texte → Hume)
+        texte_sent = cleaned or note.transcription_brute or entry.content
         try:
             note.sentiment_voix = voice_ai.sentiment_voix_best_effort(
-                audio_path, assembly_raw_sentiments
+                audio_path, assembly_raw_sentiments, texte=texte_sent
             )
         except AIUnavailable:
             note.sentiment_voix = assembly_sentiment or {}
+        if note.sentiment_voix:
+            note.sentiment_voix = voice_ai.normalize_sentiment(note.sentiment_voix)
         note.save(update_fields=['sentiment_voix', 'updated_at'])
 
         note.statut = NoteVocale.Statut.TERMINEE

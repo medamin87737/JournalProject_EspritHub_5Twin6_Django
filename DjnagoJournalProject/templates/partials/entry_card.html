@@ -12,6 +12,7 @@
       {% if entry.mood %}<span class="mood mood-{{ entry.mood }}">{{ entry.get_mood_display }}</span>{% endif %}
       {% if entry.location %}<span><i data-lucide="map-pin" aria-hidden="true"></i>{{ entry.location }}</span>{% endif %}
       {% if entry.audio %}<span><i data-lucide="mic" aria-hidden="true"></i>Note vocale</span>{% endif %}
+      {% if entry.has_illustration %}<span class="badge badge-illu no-dot"><i data-lucide="sparkles" aria-hidden="true"></i>Illustration IA</span>{% endif %}
       {% if entry.content and not entry.est_verrouillee %}<span><i data-lucide="clock-3" aria-hidden="true"></i>{{ entry.reading_minutes }} min</span>{% endif %}
     </div>
     <h3><a class="stretched-link" href="{{ entry.get_absolute_url }}">{{ entry.title }}</a></h3>

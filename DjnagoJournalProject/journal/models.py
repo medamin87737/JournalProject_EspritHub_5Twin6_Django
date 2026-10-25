@@ -235,6 +235,52 @@ class NoteVocale(models.Model):
         return self.statut == self.Statut.TERMINEE and bool(self.transcription_corrigee or self.transcription_brute)
 
 
+class ImageGeneree(models.Model):
+    """Illustration IA rattachée à une entrée (Module 4) — historique conservé."""
+
+    class Style(models.TextChoices):
+        AQUARELLE = 'aquarelle', 'Aquarelle'
+        REALISTE = 'realiste', 'Réaliste'
+        ILLUSTRATION = 'illustration', 'Illustration'
+
+    class Statut(models.TextChoices):
+        EN_ATTENTE = 'en_attente', 'En attente'
+        EN_COURS = 'en_cours', 'En cours'
+        TERMINEE = 'terminee', 'Terminée'
+        ERREUR = 'erreur', 'Erreur'
+
+    entree = models.ForeignKey(
+        EntreeJournal, on_delete=models.CASCADE, related_name='illustrations', verbose_name='entrée'
+    )
+    prompt = models.TextField('prompt')
+    style = models.CharField('style', max_length=20, choices=Style.choices, default=Style.ILLUSTRATION)
+    image = models.FileField(
+        'image',
+        upload_to='illustrations/%Y/%m/',
+        blank=True,
+        validators=[FileExtensionValidator(['png', 'jpg', 'jpeg', 'webp'])],
+    )
+    statut = models.CharField('statut', max_length=20, choices=Statut.choices, default=Statut.EN_ATTENTE)
+    erreur = models.TextField('erreur', blank=True)
+    est_principale = models.BooleanField('illustration principale', default=False)
+    source = models.CharField('source IA', max_length=40, blank=True)  # ai_horde
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'illustration IA'
+        verbose_name_plural = 'illustrations IA'
+
+    def __str__(self):
+        return f'Illustration {self.get_style_display()} ({self.get_statut_display()})'
+
+    def delete(self, *args, **kwargs):
+        if self.image:
+            self.image.delete(save=False)
+        return super().delete(*args, **kwargs)
+
+
 class Notification(models.Model):
     class Type(models.TextChoices):
         RAPPEL = 'rappel', 'Rappel'

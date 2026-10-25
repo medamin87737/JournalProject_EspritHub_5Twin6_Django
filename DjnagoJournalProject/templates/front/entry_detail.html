@@ -48,9 +48,21 @@
       </div>
       <audio controls preload="metadata" src="{% url 'journal:entry_media' entry.pk 'audio' %}">Votre navigateur ne peut pas lire ce fichier audio.</audio>
 
-      <div class="voice-meta muted small" data-voice-meta>
-        {% if note_vocale and note_vocale.langue_detectee %}<span>Langue : {{ note_vocale.get_langue_detectee_display }}</span>{% endif %}
-        {% if note_vocale and note_vocale.sentiment_voix.label %}<span>Sentiment voix : {{ note_vocale.sentiment_voix.label }}</span>{% endif %}
+      <div class="voice-meta" data-voice-meta>
+        {% if note_vocale and note_vocale.langue_detectee %}
+        <span class="voice-chip">Langue : {{ note_vocale.get_langue_detectee_display }}</span>
+        {% endif %}
+        {% if note_vocale and note_vocale.sentiment_voix.label %}
+        <span class="voice-sentiment is-{{ note_vocale.sentiment_voix.key|default:note_vocale.sentiment_voix.label_en|default:'neutral' }}" data-voice-sentiment>
+          <i data-lucide="heart-pulse" aria-hidden="true"></i>
+          Sentiment voix : <strong>{{ note_vocale.sentiment_voix.label }}</strong>
+          {% if note_vocale.sentiment_voix.raison %}<small> — {{ note_vocale.sentiment_voix.raison }}</small>{% endif %}
+        </span>
+        {% else %}
+        <span class="voice-sentiment is-pending" data-voice-sentiment {% if note_vocale and note_vocale.statut == 'terminee' %}{% else %}hidden{% endif %}>
+          Sentiment voix : <strong>en analyse…</strong>
+        </span>
+        {% endif %}
       </div>
 
       {% if note_vocale and note_vocale.resume %}
@@ -65,7 +77,7 @@
 
       <div class="voice-actions">
         <button type="button" class="btn btn-soft btn-sm" data-voice-save {% if not note_vocale %}disabled{% endif %}><i data-lucide="check" aria-hidden="true"></i>Enregistrer la correction</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-voice-retranscribe {% if not voice_keys.hf and not voice_keys.assembly %}disabled title="Configurez HF_TOKEN ou ASSEMBLYAI_API_KEY"{% endif %}><i data-lucide="refresh-cw" aria-hidden="true"></i>Retranscrire</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-voice-retranscribe {% if not voice_keys.ready %}disabled title="Configurez GROQ_API_KEY"{% endif %}><i data-lucide="refresh-cw" aria-hidden="true"></i>Retranscrire</button>
       </div>
 
       <div class="voice-diarisation" data-voice-diarisation {% if not note_vocale or not note_vocale.diarisation %}hidden{% endif %}>
@@ -77,15 +89,17 @@
         </ul>
       </div>
 
-      {% if not voice_keys.hf %}
-      <p class="muted small">Transcription : ajoutez <code>HF_TOKEN</code> (<a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">huggingface.co/settings/tokens</a>).</p>
+      {% if not voice_keys.ready %}
+      <p class="muted small">Transcription : ajoutez <code>GROQ_API_KEY</code> (<a href="https://console.groq.com/keys" target="_blank" rel="noopener">100% gratuit</a>).</p>
       {% endif %}
     </div>
   </section>
   {% endif %}
 
   {% if entry.content %}
-  <div class="entry-view-text" dir="auto">{{ entry.content|linebreaks }}</div>
+  <div class="entry-view-text" data-entry-content dir="auto">{{ entry.content|linebreaks }}</div>
+  {% else %}
+  <div class="entry-view-text muted" data-entry-content hidden></div>
   {% endif %}
 
   {% if entry.tag_list %}
@@ -93,6 +107,84 @@
     {% for tag in entry.tag_list %}<a class="chip" href="{% url 'journal:entry_list' %}?q={{ tag|urlencode }}">#{{ tag }}</a>{% endfor %}
   </div>
   {% endif %}
+
+  <section class="illu-panel" aria-labelledby="illu-title" data-illu-panel
+    data-suggest-url="{% url 'journal:illustration_suggest_style' entry.pk %}"
+    data-prompt-url="{% url 'journal:illustration_build_prompt' entry.pk %}"
+    data-generate-url="{% url 'journal:illustration_generate' entry.pk %}"
+    data-status-base="{% url 'journal:illustrations' %}">
+    <div class="illu-panel-head">
+      <div>
+        <h2 id="illu-title" class="card-title"><i data-lucide="palette" aria-hidden="true"></i> Illustration IA</h2>
+        <p class="muted small">100 % gratuit (AI Horde) · Quota : <strong data-illu-quota>{{ illu_quota_left }}</strong> / {{ illu_quota_max }} · ~30–90 s</p>
+      </div>
+      <a class="link-arrow" href="{% url 'journal:illustrations' %}">Galerie</a>
+    </div>
+
+    {% if illustration_principale and illustration_principale.image %}
+    <figure class="illu-hero">
+      <img src="{% url 'journal:illustration_media' illustration_principale.pk %}" alt="Illustration IA de « {{ entry.title }} »" data-illu-hero>
+      <span class="illu-badge"><i data-lucide="sparkles" aria-hidden="true"></i> Illustration IA</span>
+    </figure>
+    {% else %}
+    <figure class="illu-hero is-empty" data-illu-hero-wrap>
+      <p class="muted" data-illu-empty>Aucune illustration pour cette entrée.</p>
+      <img data-illu-hero hidden alt="">
+      <span class="illu-badge" hidden><i data-lucide="sparkles" aria-hidden="true"></i> Illustration IA</span>
+    </figure>
+    {% endif %}
+
+    <div class="illu-form">
+      <label class="field-label" for="illu-style">Style</label>
+      <div class="illu-styles" role="radiogroup" aria-label="Style d’illustration">
+        {% for value, label in illustration_styles %}
+        <label class="illu-style{% if suggested_style.style == value %} is-active{% endif %}">
+          <input type="radio" name="illu_style" value="{{ value }}" data-illu-style {% if suggested_style.style == value %}checked{% endif %}>
+          <span>{{ label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      {% if suggested_style.raison %}
+      <p class="help" data-illu-style-hint>Suggestion humeur : {{ suggested_style.raison }}</p>
+      {% endif %}
+
+      <label class="field-label" for="illu-prompt">Prompt (modifiable)</label>
+      <textarea id="illu-prompt" class="input" rows="3" data-illu-prompt placeholder="Cliquez « Générer le prompt » ou écrivez le vôtre…"></textarea>
+
+      <div class="illu-actions">
+        <button type="button" class="btn btn-soft btn-sm" data-illu-suggest><i data-lucide="heart-pulse" aria-hidden="true"></i>Style selon humeur</button>
+        <button type="button" class="btn btn-soft btn-sm" data-illu-prompt-btn><i data-lucide="wand-sparkles" aria-hidden="true"></i>Générer le prompt</button>
+        <button type="button" class="btn btn-primary btn-sm" data-illu-generate {% if illu_quota_left <= 0 %}disabled{% endif %}><i data-lucide="image-plus" aria-hidden="true"></i>Générer l’image</button>
+      </div>
+      <p class="muted small" data-illu-status role="status" aria-live="polite"></p>
+    </div>
+
+    {% if illustrations %}
+    <div class="illu-history" data-illu-history>
+      <h3 class="card-title">Historique</h3>
+      <div class="illu-grid">
+        {% for illu in illustrations %}
+        <article class="illu-card{% if illu.est_principale %} is-main{% endif %}" data-illu-id="{{ illu.pk }}">
+          {% if illu.image and illu.statut == 'terminee' %}
+          <img src="{% url 'journal:illustration_media' illu.pk %}" alt="">
+          <span class="illu-badge illu-badge-sm">IA · {{ illu.get_style_display }}</span>
+          <div class="illu-card-actions">
+            <a class="btn btn-ghost btn-sm" href="{% url 'journal:illustration_download' illu.pk %}" download>Télécharger</a>
+          </div>
+          {% else %}
+          <div class="illu-card-pending">{{ illu.get_statut_display }}{% if illu.erreur %} — {{ illu.erreur|truncatechars:60 }}{% endif %}</div>
+          {% endif %}
+        </article>
+        {% endfor %}
+      </div>
+    </div>
+    {% else %}
+    <div class="illu-history" data-illu-history hidden>
+      <h3 class="card-title">Historique</h3>
+      <div class="illu-grid"></div>
+    </div>
+    {% endif %}
+  </section>
 
   <footer class="entry-view-foot">
     <p class="muted small">Créée le {{ entry.created_at|date:"j F Y à H:i" }}{% if entry.updated_at|date:"YmdHi" != entry.created_at|date:"YmdHi" %} · modifiée le {{ entry.updated_at|date:"j F Y à H:i" }}{% endif %}</p>

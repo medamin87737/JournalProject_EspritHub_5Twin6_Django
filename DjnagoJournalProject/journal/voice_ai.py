@@ -16,10 +16,19 @@ from .ai import AIUnavailable
 HF_WHISPER_URL = 'https://router.huggingface.co/hf-inference/models/openai/whisper-large-v3'
 ASSEMBLYAI_BASE = 'https://api.assemblyai.com'
 HUME_BATCH_URL = 'https://api.hume.ai/v0/batch/jobs'
+GROQ_TRANSCRIBE_URL = 'https://api.groq.com/openai/v1/audio/transcriptions'
+GROQ_WHISPER_MODEL = 'whisper-large-v3-turbo'
 
 
 def hf_configured():
-    return bool(getattr(settings, 'HF_TOKEN', '') or '')
+    """HF Inference est payant/crédits — désactivé par défaut (USE_HF_WHISPER=1 pour forcer)."""
+    if not (getattr(settings, 'HF_TOKEN', '') or ''):
+        return False
+    return str(getattr(settings, 'USE_HF_WHISPER', '') or '').lower() in {'1', 'true', 'yes'}
+
+
+def groq_stt_configured():
+    return bool(getattr(settings, 'GROQ_API_KEY', '') or '')
 
 
 def assemblyai_configured():
@@ -133,7 +142,7 @@ def _guess_language(text: str) -> str:
 
 def nettoyer_transcription(brute: str, langue: str = '') -> str:
     """Supprime euh, répétitions, faux départs — Gemini."""
-    if not journal_ai.gemini_configured():
+    if not journal_ai.llm_configured():
         return (brute or '').strip()
     data = journal_ai._generate_json(
         f"""Tu nettoies une transcription de journal intime (langue={langue or 'auto'}).
@@ -152,7 +161,7 @@ Réponds UNIQUEMENT en JSON : {{"texte": "..."}}""",
 
 def resumer_note_vocale(texte: str, langue: str = '') -> str:
     """Résumé court 1–2 phrases — Gemini."""
-    if not journal_ai.gemini_configured():
+    if not journal_ai.llm_configured():
         return ''
     data = journal_ai._generate_json(
         f"""Résume cette note vocale de journal en 1 ou 2 phrases maximum (langue={langue or 'auto'}).
@@ -175,7 +184,7 @@ def fusionner_texte_entree(existant: str, transcription: str) -> str:
     if transcription in existant:
         return existant
     fallback = f'{existant}\n\n{transcription}'.strip()
-    if not journal_ai.gemini_configured():
+    if not journal_ai.llm_configured():
         return fallback
     try:
         data = journal_ai._generate_json(
@@ -279,29 +288,72 @@ def diariser_assemblyai(audio_path: Path) -> list:
 
 
 def transcription_ready():
-    """Au moins une API de transcription est configurée."""
-    return hf_configured() or assemblyai_configured()
+    """Au moins une API de transcription gratuite est configurée."""
+    return groq_stt_configured() or assemblyai_configured() or hf_configured()
+
+
+def transcribe_groq(audio_path: Path) -> dict:
+    """Whisper via Groq — 100% gratuit avec GROQ_API_KEY (sans CB)."""
+    if not groq_stt_configured():
+        raise AIUnavailable(
+            'GROQ_API_KEY manquante. Clé gratuite : https://console.groq.com/keys'
+        )
+    data = audio_path.read_bytes()
+    if not data:
+        raise AIUnavailable('Fichier audio vide.')
+    mime = _mime_for(audio_path)
+    try:
+        response = requests.post(
+            GROQ_TRANSCRIBE_URL,
+            headers={'Authorization': f'Bearer {settings.GROQ_API_KEY}'},
+            files={'file': (audio_path.name, data, mime)},
+            data={
+                'model': GROQ_WHISPER_MODEL,
+                'response_format': 'verbose_json',
+                'temperature': '0',
+            },
+            timeout=180,
+        )
+    except requests.RequestException as exc:
+        raise AIUnavailable(f'Groq Whisper injoignable : {exc}') from exc
+    if response.status_code >= 400:
+        # retry without verbose if model rejects
+        if response.status_code == 400:
+            response = requests.post(
+                GROQ_TRANSCRIBE_URL,
+                headers={'Authorization': f'Bearer {settings.GROQ_API_KEY}'},
+                files={'file': (audio_path.name, data, mime)},
+                data={'model': GROQ_WHISPER_MODEL, 'response_format': 'json'},
+                timeout=180,
+            )
+        if response.status_code >= 400:
+            raise AIUnavailable(f'Groq Whisper {response.status_code} : {response.text[:300]}')
+    payload = response.json()
+    text = (payload.get('text') or '').strip()
+    language = (payload.get('language') or '').strip().lower()[:10]
+    if not text:
+        raise AIUnavailable('Groq Whisper : transcription vide.')
+    if not language:
+        language = _guess_language(text)
+    return {'text': text, 'language': language, 'source': 'groq'}
 
 
 def transcribe_best_effort(audio_path: Path) -> dict:
     """
-    Transcription : Whisper HF en priorité, sinon AssemblyAI (même job que diarisation).
-    Retourne {text, language, source, utterances?, sentiments?}.
+    Transcription 100% free-tier :
+    1) Groq Whisper  2) AssemblyAI  3) HF (optionnel, crédits payants).
     """
     errors = []
-    if hf_configured():
+    if groq_stt_configured():
         try:
-            result = transcribe_whisper(audio_path)
-            result['source'] = 'huggingface'
-            return result
+            return transcribe_groq(audio_path)
         except AIUnavailable as exc:
-            errors.append(f'HF: {exc}')
+            errors.append(f'Groq: {exc}')
     if assemblyai_configured():
         try:
             dia = diariser_assemblyai(audio_path)
             text = (dia.get('text') or '').strip()
             if not text:
-                # Audio sans parole détectable — on ne bloque pas tout le pipeline
                 return {
                     'text': '',
                     'language': (dia.get('language') or '')[:2],
@@ -320,23 +372,88 @@ def transcribe_best_effort(audio_path: Path) -> dict:
             }
         except AIUnavailable as exc:
             errors.append(f'AssemblyAI: {exc}')
-    detail = ' | '.join(errors) if errors else 'HF_TOKEN ou ASSEMBLYAI_API_KEY manquante.'
+    if hf_configured():
+        try:
+            result = transcribe_whisper(audio_path)
+            result['source'] = 'huggingface'
+            return result
+        except AIUnavailable as exc:
+            errors.append(f'HF: {exc}')
+    detail = ' | '.join(errors) if errors else 'GROQ_API_KEY ou ASSEMBLYAI_API_KEY manquante.'
     raise AIUnavailable(f'Transcription impossible. {detail}')
 
 
-def sentiment_voix_best_effort(audio_path: Path, assembly_sentiments=None) -> dict:
+def normalize_sentiment(payload: dict) -> dict:
+    """Uniformise le payload pour l’UI (label FR + clé EN)."""
+    if not payload:
+        return {}
+    raw = (payload.get('label') or payload.get('key') or '').strip().lower()
+    mapping = {
+        'positive': ('positive', 'Positif'),
+        'positif': ('positive', 'Positif'),
+        'pos': ('positive', 'Positif'),
+        'negative': ('negative', 'Négatif'),
+        'negatif': ('negative', 'Négatif'),
+        'négatif': ('negative', 'Négatif'),
+        'neutral': ('neutral', 'Neutre'),
+        'neutre': ('neutral', 'Neutre'),
+    }
+    key, label_fr = mapping.get(raw, (raw or 'neutral', (raw or 'neutre').capitalize()))
+    out = dict(payload)
+    out['key'] = key
+    out['label'] = label_fr
+    out['label_en'] = key
+    return out
+
+
+def sentiment_from_text_llm(texte: str) -> dict:
+    """Sentiment depuis le texte transcrit — Groq/Gemini (gratuit)."""
+    from . import ai as journal_ai
+
+    texte = (texte or '').strip()
+    if not texte or not journal_ai.llm_configured():
+        raise AIUnavailable('Pas de texte / LLM pour le sentiment.')
+    data = journal_ai._generate_json(
+        f"""Analyse le sentiment dominant de cette note vocale transcrite.
+Choisis EXACTEMENT une valeur : positive, neutral, negative
+Texte :
+{texte[:3000]}
+Réponds UNIQUEMENT en JSON : {{"sentiment": "positive|neutral|negative", "raison": "phrase courte en français"}}""",
+        temperature=0.1,
+    )
+    sent = (data.get('sentiment') or '').strip().lower()
+    if sent not in {'positive', 'neutral', 'negative'}:
+        raise AIUnavailable(f'Sentiment LLM invalide : {sent!r}')
+    return normalize_sentiment(
+        {
+            'source': 'groq' if journal_ai.groq_configured() else 'gemini',
+            'label': sent,
+            'key': sent,
+            'raison': (data.get('raison') or '').strip(),
+            'top': [{'emotion': sent, 'score': 1.0}],
+        }
+    )
+
+
+def sentiment_voix_best_effort(audio_path: Path, assembly_sentiments=None, texte: str = '') -> dict:
     """
-    Sentiment voix : Hume si dispo, sinon AssemblyAI (Hume Expression API est discontinuée).
+    Sentiment voix (gratuit) :
+    1) AssemblyAI  2) LLM sur le texte (Groq)  3) Hume si encore dispo.
     """
-    if hume_configured():
-        try:
-            return sentiment_hume(audio_path)
-        except AIUnavailable:
-            pass
-    fallback = sentiment_from_assembly(assembly_sentiments or [])
+    fallback = normalize_sentiment(sentiment_from_assembly(assembly_sentiments or []))
     if fallback:
         return fallback
-    raise AIUnavailable('Aucun sentiment voix disponible (Hume discontinué / AssemblyAI vide).')
+    if texte:
+        try:
+            return sentiment_from_text_llm(texte)
+        except AIUnavailable:
+            pass
+    if hume_configured():
+        try:
+            return normalize_sentiment(sentiment_hume(audio_path))
+        except AIUnavailable:
+            pass
+    raise AIUnavailable('Aucun sentiment voix disponible.')
 
 
 def sentiment_hume(audio_path: Path) -> dict:
@@ -437,7 +554,7 @@ def _aggregate_hume_scores(payload) -> dict:
 
 
 def sentiment_from_assembly(sentiments: list) -> dict:
-    """Fallback sentiment texte/voix depuis AssemblyAI."""
+    """Sentiment depuis les segments AssemblyAI."""
     if not sentiments:
         return {}
     counts = {}
@@ -448,4 +565,14 @@ def sentiment_from_assembly(sentiments: list) -> dict:
     if not counts:
         return {}
     label = max(counts, key=counts.get)
-    return {'source': 'assemblyai', 'label': label, 'counts': counts, 'top': [{'emotion': label, 'score': 1.0}]}
+    total = sum(counts.values()) or 1
+    return normalize_sentiment(
+        {
+            'source': 'assemblyai',
+            'label': label,
+            'key': label,
+            'counts': counts,
+            'confidence': round(counts[label] / total, 2),
+            'top': [{'emotion': label, 'score': round(counts[label] / total, 2)}],
+        }
+    )

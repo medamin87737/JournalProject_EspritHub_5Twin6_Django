@@ -1,4 +1,4 @@
-"""Services IA du module 1 — Gemini uniquement (clé gratuite Google AI Studio)."""
+"""Services IA du module 1 — Gemini + fallback Groq (100% gratuit)."""
 
 from __future__ import annotations
 
@@ -6,11 +6,14 @@ import json
 import math
 import re
 
+import requests
 from django.conf import settings
 
 from .models import EntreeJournal
 
 MOOD_VALUES = {choice.value for choice in EntreeJournal.Mood}
+GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions'
+GROQ_MODEL = 'openai/gpt-oss-20b'
 
 
 class AIUnavailable(Exception):
@@ -21,11 +24,19 @@ def gemini_configured():
     return bool(getattr(settings, 'GEMINI_API_KEY', '') or '')
 
 
+def groq_configured():
+    return bool(getattr(settings, 'GROQ_API_KEY', '') or '')
+
+
+def llm_configured():
+    """Au moins un LLM texte gratuit (Gemini ou Groq)."""
+    return gemini_configured() or groq_configured()
+
+
 def _client_model(model_name='gemini-3.8-flash'):
     if not gemini_configured():
         raise AIUnavailable(
-            'Aucune clé Gemini configurée. Créez une clé gratuite sur '
-            'https://aistudio.google.com/apikey puis définissez GEMINI_API_KEY.'
+            'Aucune clé Gemini. Utilisez Groq (gratuit) : https://console.groq.com/keys'
         )
     try:
         import google.generativeai as genai
@@ -35,34 +46,97 @@ def _client_model(model_name='gemini-3.8-flash'):
     return genai, genai.GenerativeModel(model_name)
 
 
-def _generate_json(prompt, *, temperature=0.7):
-    genai, model = _client_model()
-    try:
-        response = model.generate_content(
-            prompt,
-            generation_config=genai.types.GenerationConfig(
-                temperature=temperature,
-                response_mime_type='application/json',
-            ),
-        )
-    except Exception as exc:  # réseau, quota, clé invalide…
-        msg = str(exc)
-        if '429' in msg or 'quota' in msg.lower():
-            raise AIUnavailable(
-                'Quota Gemini dépassé (gratuit). Réessayez plus tard ou créez une nouvelle clé : '
-                'https://aistudio.google.com/apikey'
-            ) from exc
-        raise AIUnavailable(f'Appel Gemini impossible : {exc}') from exc
-    text = (getattr(response, 'text', None) or '').strip()
+def _parse_json_text(text: str):
+    text = (text or '').strip()
     if not text:
-        raise AIUnavailable('Gemini a renvoyé une réponse vide.')
+        raise AIUnavailable('Réponse LLM vide.')
     try:
         return json.loads(text)
     except json.JSONDecodeError:
         match = re.search(r'\{.*\}|\[.*\]', text, re.DOTALL)
         if not match:
-            raise AIUnavailable('Réponse Gemini non JSON.')
+            raise AIUnavailable('Réponse LLM non JSON.')
         return json.loads(match.group(0))
+
+
+def _generate_json_gemini(prompt, *, temperature=0.7):
+    genai, model = _client_model()
+    response = model.generate_content(
+        prompt,
+        generation_config=genai.types.GenerationConfig(
+            temperature=temperature,
+            response_mime_type='application/json',
+        ),
+    )
+    return _parse_json_text(getattr(response, 'text', None) or '')
+
+
+def _generate_json_groq(prompt, *, temperature=0.7):
+    if not groq_configured():
+        raise AIUnavailable(
+            'GROQ_API_KEY manquante. Créez une clé 100% gratuite (sans CB) : '
+            'https://console.groq.com/keys'
+        )
+    try:
+        response = requests.post(
+            GROQ_CHAT_URL,
+            headers={
+                'Authorization': f'Bearer {settings.GROQ_API_KEY}',
+                'Content-Type': 'application/json',
+            },
+            json={
+                'model': GROQ_MODEL,
+                'temperature': temperature,
+                'response_format': {'type': 'json_object'},
+                'messages': [
+                    {
+                        'role': 'system',
+                        'content': 'Tu réponds UNIQUEMENT en JSON valide, sans markdown.',
+                    },
+                    {'role': 'user', 'content': prompt},
+                ],
+            },
+            timeout=60,
+        )
+    except requests.RequestException as exc:
+        raise AIUnavailable(f'Groq injoignable : {exc}') from exc
+    if response.status_code >= 400:
+        raise AIUnavailable(f'Groq erreur {response.status_code} : {response.text[:250]}')
+    body = response.json()
+    try:
+        text = body['choices'][0]['message']['content']
+    except (KeyError, IndexError, TypeError) as exc:
+        raise AIUnavailable(f'Réponse Groq invalide : {body!r}') from exc
+    return _parse_json_text(text)
+
+
+def _generate_json(prompt, *, temperature=0.7):
+    """Gemini d’abord, puis Groq (gratuit) si quota / erreur."""
+    errors = []
+    if gemini_configured():
+        try:
+            return _generate_json_gemini(prompt, temperature=temperature)
+        except Exception as exc:
+            msg = str(exc)
+            if '429' in msg or 'quota' in msg.lower():
+                errors.append('Gemini: quota dépassé')
+            else:
+                errors.append(f'Gemini: {msg[:120]}')
+    if groq_configured():
+        try:
+            return _generate_json_groq(prompt, temperature=temperature)
+        except AIUnavailable as exc:
+            errors.append(str(exc))
+    if groq_configured() or gemini_configured():
+        raise AIUnavailable(
+            'IA texte indisponible. '
+            + (' | '.join(errors) if errors else '')
+            + ' Clé Groq gratuite : https://console.groq.com/keys'
+        )
+    raise AIUnavailable(
+        'Aucune clé LLM. Ajoutez GROQ_API_KEY (100% gratuit, sans carte) : '
+        'https://console.groq.com/keys'
+    )
 
 
 def prompt_du_jour(user, today):
