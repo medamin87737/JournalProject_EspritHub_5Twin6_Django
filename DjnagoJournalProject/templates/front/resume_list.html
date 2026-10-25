@@ -1,0 +1,92 @@
+{% extends "front/base.html" %}
+{% block title %}Résumés{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Module 3</span>
+    <h1>Résumés</h1>
+    <p class="muted">Récits de période et analyse d’humeur — génération locale (sans IA pour l’instant).</p>
+  </div>
+</header>
+
+<section class="card card-pad resume-create" aria-labelledby="resume-create-title">
+  <h2 id="resume-create-title" class="card-title"><i data-lucide="sparkles" aria-hidden="true"></i> Générer un résumé</h2>
+  <div class="resume-create-actions">
+    {% for value, label in resume_types %}
+    <form method="post" action="{% url 'journal:resume_generate' %}">
+      {% csrf_token %}
+      <input type="hidden" name="type" value="{{ value }}">
+      <button type="submit" class="btn {% if value == 'jour' %}btn-primary{% else %}btn-soft{% endif %}">
+        <i data-lucide="{% if value == 'jour' %}sun{% elif value == 'semaine' %}calendar-range{% else %}calendar-days{% endif %}" aria-hidden="true"></i>
+        {{ label }}
+      </button>
+    </form>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card card-pad resume-chart" aria-labelledby="mood-chart-title">
+  <h2 id="mood-chart-title" class="card-title"><i data-lucide="activity" aria-hidden="true"></i> Graphique d’humeur (30 jours)</h2>
+  <p class="muted small">Score local 0–100 à partir des humeurs de vos entrées (pas d’IA).</p>
+  <div class="mood-line-chart" role="img" aria-label="Évolution du score d’humeur sur 30 jours">
+    {% for point in mood_chart %}
+    <div class="mood-line-col" title="{% if point.score != None %}{{ point.label }} : {{ point.score }}{% else %}{{ point.label }} : aucune donnée{% endif %}">
+      <span class="mood-line-bar-wrap">
+        {% if point.score != None %}
+        <i class="mood-line-bar" style="height: {{ point.score }}%"></i>
+        {% else %}
+        <i class="mood-line-bar is-empty"></i>
+        {% endif %}
+      </span>
+      {% if forloop.counter0|divisibleby:5 or forloop.last %}<span class="mood-line-label">{{ point.label }}</span>{% else %}<span class="mood-line-label is-hide" aria-hidden="true"></span>{% endif %}
+    </div>
+    {% empty %}
+    <p class="muted small">Pas encore de données d’humeur.</p>
+    {% endfor %}
+  </div>
+</section>
+
+<form class="toolbar" method="get" aria-label="Filtrer les résumés">
+  <div class="toolbar-filters">
+    <label class="sr-only" for="filter-type">Type</label>
+    <select id="filter-type" class="input select" name="type" data-autosubmit>
+      <option value="">Tous les types</option>
+      {% for value, label in resume_types %}
+      <option value="{{ value }}" {% if type_filter == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-primary"><i data-lucide="list-filter" aria-hidden="true"></i>Filtrer</button>
+  </div>
+</form>
+
+{% if page_obj.object_list %}
+<div class="resume-list">
+  {% for resume in page_obj %}
+  <article class="resume-card">
+    <div class="resume-card-meta">
+      <span class="badge no-dot">{{ resume.get_type_display }}</span>
+      <span class="muted small">{{ resume.periode_label }}</span>
+      {% if resume.modifie_manuellement %}<span class="badge badge-illu no-dot">Édité</span>{% endif %}
+      <span class="badge no-dot">{{ resume.get_statut_display }}</span>
+    </div>
+    <h3><a class="stretched-link" href="{{ resume.get_absolute_url }}">{{ resume.get_type_display }} · {{ resume.periode_label }}</a></h3>
+    <p class="entry-excerpt">{{ resume.contenu|truncatechars:160|default:"(vide)" }}</p>
+    {% if resume.analyse %}
+    <div class="resume-card-emotion">
+      {% if resume.analyse.emotion_principale %}<span class="mood mood-{{ resume.analyse.emotion_principale }}">{{ resume.analyse.emotion_label }}</span>{% endif %}
+      <span class="muted small">Score {{ resume.analyse.score|floatformat:0 }}/100 · {{ resume.analyse.get_sentiment_display }}</span>
+    </div>
+    {% endif %}
+    <p class="muted small">{{ resume.nb_entrees }} entrée{{ resume.nb_entrees|pluralize }} · {{ resume.created_at|date:"j M Y H:i" }}</p>
+  </article>
+  {% endfor %}
+</div>
+{% include "partials/pagination.html" %}
+{% else %}
+<div class="card empty">
+  <span class="empty-icon"><i data-lucide="scroll-text" aria-hidden="true"></i></span>
+  <h3>Aucun résumé pour l’instant</h3>
+  <p>Générez le résumé du jour à partir de vos entrées (calcul local, sans clé API).</p>
+</div>
+{% endif %}
+{% endblock %}

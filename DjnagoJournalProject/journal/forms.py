@@ -2,7 +2,7 @@ from django import forms
 
 from accounts.forms import StyledFormMixin
 
-from .models import EntreeJournal, Rappel, Reminder
+from .models import Album, EntreeJournal, Personne, Photo, Rappel, Reminder, Resume, VisageDetecte
 
 MAX_PHOTO_MB = 10
 MAX_AUDIO_MB = 25
@@ -172,3 +172,84 @@ class RappelQuotidienForm(StyledFormMixin, forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['heure'].input_formats = ['%H:%M', '%H:%M:%S']
+
+
+class ResumeEditForm(StyledFormMixin, forms.ModelForm):
+    class Meta:
+        model = Resume
+        fields = ('contenu',)
+        widgets = {
+            'contenu': forms.Textarea(
+                attrs={
+                    'rows': 14,
+                    'placeholder': 'Éditez le récit de votre période…',
+                }
+            ),
+        }
+        labels = {'contenu': 'Contenu du résumé'}
+        help_texts = {
+            'contenu': 'Modifiez librement. Une régénération écrasera ce texte.',
+        }
+
+
+class PersonneForm(StyledFormMixin, forms.ModelForm):
+    class Meta:
+        model = Personne
+        fields = ('nom', 'notes')
+        widgets = {'notes': forms.Textarea(attrs={'rows': 3})}
+
+
+class AlbumForm(StyledFormMixin, forms.ModelForm):
+    class Meta:
+        model = Album
+        fields = ('titre', 'description')
+        widgets = {'description': forms.Textarea(attrs={'rows': 3})}
+
+
+class PhotoUploadForm(StyledFormMixin, forms.ModelForm):
+    class Meta:
+        model = Photo
+        fields = ('titre', 'image', 'album')
+        help_texts = {
+            'image': 'JPG, PNG ou WebP. Sans IA : vous tagguez les personnes à la main.',
+        }
+
+    def __init__(self, user, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['album'].queryset = Album.objects.filter(author=user)
+        self.fields['album'].required = False
+        self.fields['titre'].required = False
+
+
+class PhotoAlbumForm(StyledFormMixin, forms.ModelForm):
+    class Meta:
+        model = Photo
+        fields = ('album', 'titre')
+
+    def __init__(self, user, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['album'].queryset = Album.objects.filter(author=user)
+        self.fields['album'].required = False
+
+
+class VisageManuelForm(StyledFormMixin, forms.Form):
+    personne = forms.ModelChoiceField(label='Personne', queryset=Personne.objects.none(), required=False)
+    x = forms.FloatField(label='X %', min_value=0, max_value=100, initial=20)
+    y = forms.FloatField(label='Y %', min_value=0, max_value=100, initial=20)
+    largeur = forms.FloatField(label='Largeur %', min_value=1, max_value=100, initial=25)
+    hauteur = forms.FloatField(label='Hauteur %', min_value=1, max_value=100, initial=35)
+
+    def __init__(self, user, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['personne'].queryset = Personne.objects.filter(author=user)
+
+
+class VisageAssignForm(StyledFormMixin, forms.ModelForm):
+    class Meta:
+        model = VisageDetecte
+        fields = ('personne',)
+
+    def __init__(self, user, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['personne'].queryset = Personne.objects.filter(author=user)
+        self.fields['personne'].required = False

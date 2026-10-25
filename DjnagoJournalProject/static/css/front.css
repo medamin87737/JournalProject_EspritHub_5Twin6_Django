@@ -284,6 +284,83 @@
   color: var(--cobalt);
   border: 1px solid color-mix(in srgb, var(--cobalt) 28%, transparent);
 }
+
+/* Module 3 — Résumés */
+.resume-create { margin-bottom: var(--sp-5); }
+.resume-create-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+.resume-chart { margin-bottom: var(--sp-5); }
+.mood-line-chart {
+  display: flex; align-items: flex-end; gap: 3px; height: 140px;
+  margin-top: var(--sp-4); padding-top: var(--sp-2);
+}
+.mood-line-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; height: 100%; }
+.mood-line-bar-wrap {
+  flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center;
+}
+.mood-line-bar {
+  display: block; width: 70%; max-width: 14px; min-height: 4px;
+  border-radius: 4px 4px 2px 2px; background: var(--cobalt);
+}
+.mood-line-bar.is-empty { height: 4px !important; background: var(--border); opacity: .7; }
+.mood-line-label { font-size: 9px; color: var(--text-muted); margin-top: 4px; white-space: nowrap; }
+.mood-line-label.is-hide { visibility: hidden; }
+.resume-list { display: grid; gap: var(--sp-3); }
+.resume-card {
+  position: relative; padding: var(--sp-4); border-radius: var(--r-lg);
+  border: 1px solid var(--border); background: var(--surface); display: grid; gap: var(--sp-2);
+}
+.resume-card-meta { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.resume-card-emotion { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.resume-detail-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: var(--sp-5); }
+.resume-body { white-space: pre-wrap; line-height: 1.65; font-size: var(--fs-sm); }
+.resume-emotion-score {
+  display: flex; align-items: baseline; gap: 6px; margin: var(--sp-3) 0;
+}
+.resume-emotion-score strong { font-size: 2.5rem; line-height: 1; color: var(--cobalt); }
+.resume-emotion-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.resume-emotion-facts li { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); }
+@media (max-width: 860px) {
+  .resume-detail-grid { grid-template-columns: 1fr; }
+}
+
+/* Module 5 — Photos & personnes */
+.photo-upload-form .form-grid { display: grid; gap: var(--sp-3); margin-bottom: var(--sp-3); }
+.form-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); }
+.gallery-missing {
+  aspect-ratio: 1; display: grid; place-items: center; background: var(--sand);
+  color: var(--text-muted); font-size: var(--fs-xs);
+}
+.photo-detail-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--sp-5); }
+.photo-stage {
+  position: relative; margin: 0; border-radius: var(--r-lg); overflow: hidden;
+  border: 1px solid var(--border); background: var(--sand);
+}
+.photo-stage img { width: 100%; display: block; }
+.face-box {
+  position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(2,18,238,.6);
+  border-radius: 4px; pointer-events: none;
+}
+.face-box.is-named { border-color: var(--cobalt); }
+.photo-side { display: grid; gap: var(--sp-4); }
+.face-row {
+  display: grid; grid-template-columns: 1fr auto auto; gap: var(--sp-2);
+  align-items: center; padding: var(--sp-2) 0; border-bottom: 1px solid var(--border);
+}
+.face-assign { display: flex; gap: 6px; align-items: center; }
+.face-assign .select { min-width: 120px; }
+.personne-list {
+  list-style: none; margin: var(--sp-5) 0 0; padding: 0; display: grid; gap: var(--sp-2);
+}
+.personne-list li {
+  display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--surface);
+}
+@media (max-width: 860px) {
+  .photo-detail-grid { grid-template-columns: 1fr; }
+  .form-grid-4 { grid-template-columns: 1fr 1fr; }
+  .face-row { grid-template-columns: 1fr; }
+}
 .voice-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .voice-diarisation ul { margin: 0; padding-left: 1.1rem; display: grid; gap: 6px; font-size: var(--fs-sm); }
 .voice-resume { margin: 0; font-size: var(--fs-sm); }

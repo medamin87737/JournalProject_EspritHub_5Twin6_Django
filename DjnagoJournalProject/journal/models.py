@@ -281,6 +281,237 @@ class ImageGeneree(models.Model):
         return super().delete(*args, **kwargs)
 
 
+class Resume(models.Model):
+    """Résumé narratif d’une période (Module 3) — génération locale sans LLM pour l’instant."""
+
+    class Type(models.TextChoices):
+        JOUR = 'jour', 'Jour'
+        SEMAINE = 'semaine', 'Semaine'
+        MOIS = 'mois', 'Mois'
+
+    class Statut(models.TextChoices):
+        EN_ATTENTE = 'en_attente', 'En attente'
+        EN_COURS = 'en_cours', 'En cours'
+        TERMINE = 'termine', 'Terminé'
+        ERREUR = 'erreur', 'Erreur'
+
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='resumes', verbose_name='auteur'
+    )
+    type = models.CharField('type', max_length=20, choices=Type.choices, default=Type.JOUR)
+    periode_debut = models.DateField('début de période')
+    periode_fin = models.DateField('fin de période')
+    contenu = models.TextField('contenu', blank=True)
+    modifie_manuellement = models.BooleanField('modifié manuellement', default=False)
+    statut = models.CharField('statut', max_length=20, choices=Statut.choices, default=Statut.EN_ATTENTE)
+    erreur = models.TextField('erreur', blank=True)
+    source = models.CharField('source', max_length=40, blank=True, default='local')
+    nb_entrees = models.PositiveIntegerField('nombre d’entrées', default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-periode_debut', '-created_at']
+        verbose_name = 'résumé'
+        verbose_name_plural = 'résumés'
+
+    def __str__(self):
+        return f'Résumé {self.get_type_display()} {self.periode_debut} → {self.periode_fin}'
+
+    def get_absolute_url(self):
+        from django.urls import reverse
+
+        return reverse('journal:resume_detail', args=[self.pk])
+
+    @property
+    def periode_label(self):
+        if self.type == self.Type.JOUR or self.periode_debut == self.periode_fin:
+            return self.periode_debut.strftime('%d/%m/%Y')
+        return f'{self.periode_debut.strftime("%d/%m/%Y")} – {self.periode_fin.strftime("%d/%m/%Y")}'
+
+
+class AnalyseEmotion(models.Model):
+    """Analyse d’humeur liée à un résumé (Module 3) — calcul local sans LLM."""
+
+    class Sentiment(models.TextChoices):
+        POSITIF = 'positif', 'Positif'
+        NEUTRE = 'neutre', 'Neutre'
+        NEGATIF = 'negatif', 'Négatif'
+        MIXTE = 'mixte', 'Mixte'
+
+    resume = models.OneToOneField(
+        Resume, on_delete=models.CASCADE, related_name='analyse', verbose_name='résumé'
+    )
+    sentiment = models.CharField(
+        'sentiment', max_length=20, choices=Sentiment.choices, default=Sentiment.NEUTRE
+    )
+    emotion_principale = models.CharField('émotion principale', max_length=40, blank=True)
+    score = models.FloatField('score', default=0.0)  # 0–100
+    details = models.JSONField('détails', default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'analyse émotion'
+        verbose_name_plural = 'analyses émotion'
+
+    def __str__(self):
+        return f'{self.get_sentiment_display()} · {self.emotion_principale or "—"} ({self.score:.0f})'
+
+    @property
+    def emotion_label(self):
+        if not self.emotion_principale:
+            return ''
+        return dict(EntreeJournal.Mood.choices).get(self.emotion_principale, self.emotion_principale)
+
+
+class Personne(models.Model):
+    """Personne identifiable dans les photos (Module 5) — saisie manuelle sans IA."""
+
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='personnes', verbose_name='auteur'
+    )
+    nom = models.CharField('nom', max_length=120)
+    notes = models.TextField('notes', blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['nom']
+        verbose_name = 'personne'
+        verbose_name_plural = 'personnes'
+
+    def __str__(self):
+        return self.nom
+
+    def get_absolute_url(self):
+        from django.urls import reverse
+
+        return reverse('journal:personne_detail', args=[self.pk])
+
+
+class Album(models.Model):
+    """Album de photos (Module 5)."""
+
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='albums', verbose_name='auteur'
+    )
+    titre = models.CharField('titre', max_length=160)
+    description = models.TextField('description', blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+        verbose_name = 'album'
+        verbose_name_plural = 'albums'
+
+    def __str__(self):
+        return self.titre
+
+    def get_absolute_url(self):
+        from django.urls import reverse
+
+        return reverse('journal:album_detail', args=[self.pk])
+
+
+class Photo(models.Model):
+    """Photo du journal indexée pour albums / visages (Module 5)."""
+
+    class StatutDetection(models.TextChoices):
+        EN_ATTENTE = 'en_attente', 'En attente'
+        EN_COURS = 'en_cours', 'En cours'
+        TERMINEE = 'terminee', 'Terminée'
+        ERREUR = 'erreur', 'Erreur'
+
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='photos', verbose_name='auteur'
+    )
+    entree = models.ForeignKey(
+        EntreeJournal,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='photos_index',
+        verbose_name='entrée',
+    )
+    image = models.FileField(
+        'image',
+        upload_to='photos/%Y/%m/',
+        blank=True,
+        validators=[FileExtensionValidator(PHOTO_EXTENSIONS)],
+    )
+    titre = models.CharField('titre', max_length=160, blank=True)
+    album = models.ForeignKey(
+        Album, on_delete=models.SET_NULL, null=True, blank=True, related_name='photos', verbose_name='album'
+    )
+    statut_detection = models.CharField(
+        'statut détection', max_length=20, choices=StatutDetection.choices, default=StatutDetection.EN_ATTENTE
+    )
+    erreur_detection = models.TextField('erreur détection', blank=True)
+    source = models.CharField('source', max_length=40, blank=True, default='local')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'photo'
+        verbose_name_plural = 'photos'
+
+    def __str__(self):
+        return self.titre or f'Photo {self.pk}'
+
+    def get_absolute_url(self):
+        from django.urls import reverse
+
+        return reverse('journal:photo_detail', args=[self.pk])
+
+    @property
+    def has_file(self):
+        if self.image:
+            return True
+        return bool(self.entree_id and self.entree and self.entree.photo)
+
+    def resolve_file(self):
+        if self.image:
+            return self.image
+        if self.entree_id and self.entree and self.entree.photo:
+            return self.entree.photo
+        return None
+
+
+class VisageDetecte(models.Model):
+    """Visage lié à une photo — détection stub locale ou ajout manuel (Module 5)."""
+
+    photo = models.ForeignKey(Photo, on_delete=models.CASCADE, related_name='visages', verbose_name='photo')
+    personne = models.ForeignKey(
+        Personne,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='visages',
+        verbose_name='personne',
+    )
+    # Boîte en % de l’image (0–100) — prêt pour face_recognition plus tard
+    x = models.FloatField('x %', default=10.0)
+    y = models.FloatField('y %', default=10.0)
+    largeur = models.FloatField('largeur %', default=30.0)
+    hauteur = models.FloatField('hauteur %', default=40.0)
+    confiance = models.FloatField('confiance', default=0.0)
+    est_manuel = models.BooleanField('ajout manuel', default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['created_at']
+        verbose_name = 'visage détecté'
+        verbose_name_plural = 'visages détectés'
+
+    def __str__(self):
+        who = self.personne.nom if self.personne_id else 'non identifié'
+        return f'Visage · {who}'
+
+
 class Notification(models.Model):
     class Type(models.TextChoices):
         RAPPEL = 'rappel', 'Rappel'

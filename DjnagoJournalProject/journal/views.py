@@ -20,9 +20,36 @@ from . import ai as journal_ai
 from . import image_ai
 from . import voice_ai
 from .decorators import member_required
-from .forms import EntryForm, RappelQuotidienForm, ReminderForm, UnlockEntryForm
+from .forms import (
+    AlbumForm,
+    EntryForm,
+    PersonneForm,
+    PhotoAlbumForm,
+    PhotoUploadForm,
+    RappelQuotidienForm,
+    ReminderForm,
+    ResumeEditForm,
+    UnlockEntryForm,
+    VisageAssignForm,
+    VisageManuelForm,
+)
 from .image_jobs import queue_illustration
-from .models import EntreeJournal, ImageGeneree, NoteVocale, Notification, Rappel, Reminder
+from .models import (
+    Album,
+    AnalyseEmotion,
+    EntreeJournal,
+    ImageGeneree,
+    NoteVocale,
+    Notification,
+    Personne,
+    Photo,
+    Rappel,
+    Reminder,
+    Resume,
+    VisageDetecte,
+)
+from . import photo_service
+from . import resume_service
 from .voice_jobs import start_for_entry
 
 MOOD_ORDER = [choice.value for choice in EntreeJournal.Mood]
@@ -1037,3 +1064,378 @@ def illustration_download(request, pk):
         )
     except FileNotFoundError as exc:
         raise Http404 from exc
+
+
+# --- Module 3 : Résumés (génération locale, sans LLM) ---
+
+
+def _resume_analyse(resume: Resume):
+    try:
+        return resume.analyse
+    except AnalyseEmotion.DoesNotExist:
+        return None
+
+
+@member_required
+def resume_list(request):
+    qs = Resume.objects.filter(author=request.user).select_related('analyse')
+    type_filter = request.GET.get('type', '')
+    if type_filter in dict(Resume.Type.choices):
+        qs = qs.filter(type=type_filter)
+    page_obj = Paginator(qs, 12).get_page(request.GET.get('page'))
+    chart = resume_service.mood_chart_series(request.user, days=30)
+    chart_max = max((p['score'] or 0) for p in chart) or 100
+    return render(
+        request,
+        'front/resume_list.html',
+        {
+            'page_obj': page_obj,
+            'type_filter': type_filter,
+            'resume_types': Resume.Type.choices,
+            'mood_chart': chart,
+            'mood_chart_max': chart_max,
+        },
+    )
+
+
+@member_required
+def resume_detail(request, pk):
+    resume = get_object_or_404(Resume.objects.select_related('analyse'), pk=pk, author=request.user)
+    analyse = _resume_analyse(resume)
+    mood_label = ''
+    if analyse and analyse.emotion_principale:
+        mood_label = dict(EntreeJournal.Mood.choices).get(
+            analyse.emotion_principale, analyse.emotion_principale
+        )
+    breakdown = (analyse.details or {}).get('breakdown', []) if analyse else []
+    return render(
+        request,
+        'front/resume_detail.html',
+        {
+            'resume': resume,
+            'analyse': analyse,
+            'mood_label': mood_label,
+            'breakdown': breakdown,
+            'mood_colors': MOOD_COLORS,
+        },
+    )
+
+
+@member_required
+def resume_edit(request, pk):
+    resume = get_object_or_404(Resume, pk=pk, author=request.user)
+    if request.method == 'POST':
+        form = ResumeEditForm(request.POST, instance=resume)
+        if form.is_valid():
+            obj = form.save(commit=False)
+            obj.modifie_manuellement = True
+            obj.save()
+            messages.success(request, 'Résumé mis à jour.')
+            return redirect(obj)
+    else:
+        form = ResumeEditForm(instance=resume)
+    return render(request, 'front/resume_form.html', {'resume': resume, 'form': form})
+
+
+@member_required
+@require_POST
+def resume_generate(request):
+    resume_type = (request.POST.get('type') or Resume.Type.JOUR).strip()
+    if resume_type not in dict(Resume.Type.choices):
+        resume_type = Resume.Type.JOUR
+    ref_raw = (request.POST.get('ref') or '').strip()
+    ref = None
+    if ref_raw:
+        try:
+            ref = date.fromisoformat(ref_raw)
+        except ValueError:
+            ref = None
+    try:
+        resume = resume_service.generate_resume(request.user, resume_type, ref=ref, notify=True)
+        messages.success(request, f'Résumé {resume.get_type_display().lower()} prêt.')
+        return redirect(resume)
+    except Exception as exc:
+        messages.error(request, f'Génération impossible : {exc}')
+        return redirect('journal:resume_list')
+
+
+@member_required
+@require_POST
+def resume_regenerate(request, pk):
+    resume = get_object_or_404(Resume, pk=pk, author=request.user)
+    try:
+        resume = resume_service.regenerate_resume(resume, notify=True)
+        messages.success(request, 'Résumé régénéré (version locale).')
+        return redirect(resume)
+    except Exception as exc:
+        messages.error(request, f'Régénération impossible : {exc}')
+        return redirect(resume)
+
+
+@member_required
+@require_POST
+def resume_delete(request, pk):
+    resume = get_object_or_404(Resume, pk=pk, author=request.user)
+    resume.delete()
+    messages.success(request, 'Résumé supprimé.')
+    return redirect('journal:resume_list')
+
+
+# --- Module 5 : Photos & personnes (sans IA / face_recognition) ---
+
+
+@member_required
+def photo_hub(request):
+    """Tableau Module 5 : photos indexées, personnes, albums."""
+    synced = photo_service.sync_photos_from_entries(request.user)
+    photos = Photo.objects.filter(author=request.user).select_related('entree', 'album')
+    personnes = Personne.objects.filter(author=request.user)
+    albums = Album.objects.filter(author=request.user)
+    page_obj = Paginator(photos, 18).get_page(request.GET.get('page'))
+    return render(
+        request,
+        'front/photo_hub.html',
+        {
+            'page_obj': page_obj,
+            'photo_count': photos.count(),
+            'personne_count': personnes.count(),
+            'album_count': albums.count(),
+            'personnes': personnes[:8],
+            'albums': albums[:8],
+            'synced': synced,
+            'upload_form': PhotoUploadForm(request.user),
+        },
+    )
+
+
+@member_required
+@require_POST
+def photo_upload(request):
+    form = PhotoUploadForm(request.user, request.POST, request.FILES)
+    if form.is_valid():
+        photo = form.save(commit=False)
+        photo.author = request.user
+        photo.source = 'upload'
+        if not photo.titre and photo.image:
+            photo.titre = photo.image.name.rsplit('/', 1)[-1]
+        photo.save()
+        messages.success(request, 'Photo ajoutée.')
+        return redirect(photo)
+    messages.error(request, 'Upload impossible — vérifiez le fichier.')
+    return redirect('journal:photo_hub')
+
+
+@member_required
+def photo_detail(request, pk):
+    photo = get_object_or_404(
+        Photo.objects.select_related('entree', 'album').prefetch_related('visages__personne'),
+        pk=pk,
+        author=request.user,
+    )
+    album_form = PhotoAlbumForm(request.user, instance=photo)
+    visage_form = VisageManuelForm(request.user)
+    personnes = Personne.objects.filter(author=request.user)
+    return render(
+        request,
+        'front/photo_detail.html',
+        {
+            'photo': photo,
+            'album_form': album_form,
+            'visage_form': visage_form,
+            'personnes': personnes,
+            'visages': photo.visages.select_related('personne'),
+        },
+    )
+
+
+@member_required
+def photo_media(request, pk):
+    photo = get_object_or_404(Photo.objects.select_related('entree'), pk=pk, author=request.user)
+    field = photo.resolve_file()
+    if not field:
+        raise Http404
+    try:
+        handle = field.open('rb')
+    except FileNotFoundError as exc:
+        raise Http404 from exc
+    content_type = mimetypes.guess_type(field.name)[0] or 'application/octet-stream'
+    return FileResponse(handle, content_type=content_type)
+
+
+@member_required
+@require_POST
+def photo_update_meta(request, pk):
+    photo = get_object_or_404(Photo, pk=pk, author=request.user)
+    form = PhotoAlbumForm(request.user, request.POST, instance=photo)
+    if form.is_valid():
+        form.save()
+        messages.success(request, 'Photo mise à jour.')
+    return redirect(photo)
+
+
+@member_required
+@require_POST
+def photo_detect(request, pk):
+    photo = get_object_or_404(Photo, pk=pk, author=request.user)
+    try:
+        photo_service.detect_faces(photo, notify=True)
+        messages.info(request, 'Détection locale terminée (sans IA — 0 visage auto).')
+    except Exception as exc:
+        messages.error(request, f'Détection impossible : {exc}')
+    return redirect(photo)
+
+
+@member_required
+@require_POST
+def photo_add_face(request, pk):
+    photo = get_object_or_404(Photo, pk=pk, author=request.user)
+    form = VisageManuelForm(request.user, request.POST)
+    if form.is_valid():
+        photo_service.add_manual_face(
+            photo,
+            personne=form.cleaned_data.get('personne'),
+            x=form.cleaned_data['x'],
+            y=form.cleaned_data['y'],
+            largeur=form.cleaned_data['largeur'],
+            hauteur=form.cleaned_data['hauteur'],
+        )
+        messages.success(request, 'Visage ajouté manuellement.')
+    else:
+        messages.error(request, 'Formulaire visage invalide.')
+    return redirect(photo)
+
+
+@member_required
+@require_POST
+def visage_assign(request, pk):
+    visage = get_object_or_404(VisageDetecte.objects.select_related('photo'), pk=pk, photo__author=request.user)
+    personne_id = (request.POST.get('personne') or '').strip()
+    if personne_id:
+        personne = get_object_or_404(Personne, pk=personne_id, author=request.user)
+        photo_service.assign_personne(visage, personne)
+    else:
+        photo_service.assign_personne(visage, None)
+    messages.success(request, 'Personne associée.')
+    return redirect(visage.photo)
+
+
+@member_required
+@require_POST
+def visage_delete(request, pk):
+    visage = get_object_or_404(VisageDetecte.objects.select_related('photo'), pk=pk, photo__author=request.user)
+    photo = visage.photo
+    visage.delete()
+    messages.success(request, 'Visage retiré.')
+    return redirect(photo)
+
+
+@member_required
+@require_POST
+def photo_delete(request, pk):
+    photo = get_object_or_404(Photo, pk=pk, author=request.user)
+    if photo.image:
+        photo.image.delete(save=False)
+    photo.delete()
+    messages.success(request, 'Photo retirée de l’index.')
+    return redirect('journal:photo_hub')
+
+
+@member_required
+def personne_list(request):
+    personnes = Personne.objects.filter(author=request.user)
+    return render(
+        request,
+        'front/personne_list.html',
+        {'personnes': personnes, 'form': PersonneForm()},
+    )
+
+
+@member_required
+@require_POST
+def personne_create(request):
+    form = PersonneForm(request.POST)
+    if form.is_valid():
+        obj = form.save(commit=False)
+        obj.author = request.user
+        obj.save()
+        messages.success(request, f'Personne « {obj.nom} » créée.')
+        return redirect(obj)
+    messages.error(request, 'Nom invalide.')
+    return redirect('journal:personne_list')
+
+
+@member_required
+def personne_detail(request, pk):
+    personne = get_object_or_404(Personne, pk=pk, author=request.user)
+    visages = personne.visages.select_related('photo').order_by('-created_at')
+    photos = Photo.objects.filter(author=request.user, visages__personne=personne).distinct()
+    if request.method == 'POST':
+        form = PersonneForm(request.POST, instance=personne)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Personne mise à jour.')
+            return redirect(personne)
+    else:
+        form = PersonneForm(instance=personne)
+    return render(
+        request,
+        'front/personne_detail.html',
+        {'personne': personne, 'form': form, 'visages': visages, 'photos': photos},
+    )
+
+
+@member_required
+@require_POST
+def personne_delete(request, pk):
+    personne = get_object_or_404(Personne, pk=pk, author=request.user)
+    personne.delete()
+    messages.success(request, 'Personne supprimée.')
+    return redirect('journal:personne_list')
+
+
+@member_required
+def album_list(request):
+    albums = Album.objects.filter(author=request.user)
+    return render(request, 'front/album_list.html', {'albums': albums, 'form': AlbumForm()})
+
+
+@member_required
+@require_POST
+def album_create(request):
+    form = AlbumForm(request.POST)
+    if form.is_valid():
+        obj = form.save(commit=False)
+        obj.author = request.user
+        obj.save()
+        messages.success(request, f'Album « {obj.titre} » créé.')
+        return redirect(obj)
+    messages.error(request, 'Titre invalide.')
+    return redirect('journal:album_list')
+
+
+@member_required
+def album_detail(request, pk):
+    album = get_object_or_404(Album, pk=pk, author=request.user)
+    photos = album.photos.select_related('entree').all()
+    if request.method == 'POST':
+        form = AlbumForm(request.POST, instance=album)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Album mis à jour.')
+            return redirect(album)
+    else:
+        form = AlbumForm(instance=album)
+    return render(
+        request,
+        'front/album_detail.html',
+        {'album': album, 'form': form, 'photos': photos},
+    )
+
+
+@member_required
+@require_POST
+def album_delete(request, pk):
+    album = get_object_or_404(Album, pk=pk, author=request.user)
+    album.delete()
+    messages.success(request, 'Album supprimé.')
+    return redirect('journal:album_list')
