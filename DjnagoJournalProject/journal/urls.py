@@ -9,6 +9,8 @@ urlpatterns = [
     path('journal/', views.entry_list, name='entry_list'),
     path('journal/nouvelle/', views.entry_create, name='entry_create'),
     path('journal/exporter/', views.export_entries, name='export'),
+    path('journal/calendrier/', views.calendar_view, name='calendar'),
+    path('journal/il-y-a-un-an/', views.year_ago, name='year_ago'),
     path('journal/<oid:pk>/', views.entry_detail, name='entry_detail'),
     path('journal/<oid:pk>/modifier/', views.entry_update, name='entry_update'),
     path('journal/<oid:pk>/supprimer/', views.entry_delete, name='entry_delete'),
@@ -19,4 +21,7 @@ urlpatterns = [
     path('rappels/<oid:pk>/modifier/', views.reminder_update, name='reminder_update'),
     path('rappels/<oid:pk>/basculer/', views.reminder_toggle, name='reminder_toggle'),
     path('rappels/<oid:pk>/supprimer/', views.reminder_delete, name='reminder_delete'),
+    path('notifications/', views.notification_center, name='notifications'),
+    path('notifications/<oid:pk>/lue/', views.notification_mark_read, name='notification_read'),
+    path('notifications/tout-lu/', views.notification_mark_all_read, name='notifications_read_all'),
 ]

@@ -1,5 +1,5 @@
 {% load ui %}
-<article class="entry-card{% if entry.photo %} has-photo{% endif %}">
+<article class="entry-card{% if entry.photo and not entry.est_verrouillee %} has-photo{% endif %}{% if entry.est_verrouillee %} is-locked{% endif %}">
   <div class="entry-date" aria-hidden="true">
     <strong>{{ entry.entry_date|date:"d" }}</strong>
     <span>{{ entry.entry_date|date:"M" }}</span>
@@ -7,18 +7,24 @@
   <div class="entry-body">
     <div class="entry-meta">
       <time datetime="{{ entry.entry_date|date:'Y-m-d' }}" class="sr-only">{{ entry.entry_date|date:"l j F Y" }}</time>
+      {% if entry.est_verrouillee %}<span class="badge badge-warning no-dot"><i data-lucide="lock" aria-hidden="true"></i>Verrouillée</span>{% endif %}
+      {% if entry.categorie %}<span class="badge no-dot">{{ entry.get_categorie_display }}</span>{% endif %}
       {% if entry.mood %}<span class="mood mood-{{ entry.mood }}">{{ entry.get_mood_display }}</span>{% endif %}
       {% if entry.location %}<span><i data-lucide="map-pin" aria-hidden="true"></i>{{ entry.location }}</span>{% endif %}
       {% if entry.audio %}<span><i data-lucide="mic" aria-hidden="true"></i>Note vocale</span>{% endif %}
-      {% if entry.content %}<span><i data-lucide="clock-3" aria-hidden="true"></i>{{ entry.reading_minutes }} min</span>{% endif %}
+      {% if entry.content and not entry.est_verrouillee %}<span><i data-lucide="clock-3" aria-hidden="true"></i>{{ entry.reading_minutes }} min</span>{% endif %}
     </div>
     <h3><a class="stretched-link" href="{{ entry.get_absolute_url }}">{{ entry.title }}</a></h3>
-    {% if entry.content %}<p class="entry-excerpt">{{ entry.content|truncatechars:180 }}</p>{% endif %}
-    {% if entry.tag_list %}
+    {% if entry.est_verrouillee %}
+    <p class="entry-excerpt muted">Contenu protégé par un code PIN.</p>
+    {% elif entry.content %}
+    <p class="entry-excerpt">{{ entry.content|truncatechars:180 }}</p>
+    {% endif %}
+    {% if entry.tag_list and not entry.est_verrouillee %}
     <div class="chip-row">{% for tag in entry.tag_list|slice:":4" %}<span class="chip">#{{ tag }}</span>{% endfor %}</div>
     {% endif %}
   </div>
-  {% if entry.photo %}
+  {% if entry.photo and not entry.est_verrouillee %}
   <img class="entry-thumb" src="{% url 'journal:entry_media' entry.pk 'photo' %}" alt="" loading="lazy">
   {% endif %}
 </article>

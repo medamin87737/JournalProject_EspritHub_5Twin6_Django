@@ -14,10 +14,10 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from .decorators import member_required
-from .forms import EntryForm, ReminderForm
-from .models import Entry, Reminder
+from .forms import EntryForm, RappelQuotidienForm, ReminderForm, UnlockEntryForm
+from .models import EntreeJournal, Notification, Rappel, Reminder
 
-MOOD_ORDER = [choice.value for choice in Entry.Mood]
+MOOD_ORDER = [choice.value for choice in EntreeJournal.Mood]
 MOOD_COLORS = {
     'rayonnant': '#D20001',
     'heureux': '#F27AB8',
@@ -30,6 +30,7 @@ MONTHS = [
     'janvier', 'février', 'mars', 'avril', 'mai', 'juin',
     'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre',
 ]
+UNLOCKED_SESSION_KEY = 'unlocked_entries'
 
 
 def home(request):
@@ -37,7 +38,23 @@ def home(request):
 
 
 def _user_entries(user):
-    return Entry.objects.filter(author=user)
+    return EntreeJournal.objects.filter(author=user)
+
+
+def _unlocked_ids(request):
+    return set(request.session.get(UNLOCKED_SESSION_KEY, []))
+
+
+def _mark_unlocked(request, entry_id):
+    unlocked = _unlocked_ids(request)
+    unlocked.add(str(entry_id))
+    request.session[UNLOCKED_SESSION_KEY] = list(unlocked)
+
+
+def _can_read_locked(request, entry):
+    if not entry.est_verrouillee:
+        return True
+    return str(entry.pk) in _unlocked_ids(request)
 
 
 def _writing_streak(user):
@@ -65,7 +82,7 @@ def _month_calendar(user, today):
 def _mood_breakdown(entries):
     counts = Counter(entries.exclude(mood='').values_list('mood', flat=True))
     total = sum(counts.values())
-    labels = dict(Entry.Mood.choices)
+    labels = dict(EntreeJournal.Mood.choices)
     rows, stops, cursor = [], [], 0.0
     for mood in MOOD_ORDER:
         count = counts.get(mood, 0)
@@ -86,6 +103,7 @@ def dashboard(request):
     weeks, entry_dates = _month_calendar(user, today)
     week_moods, week_mood_total, _ = _mood_breakdown(entries.filter(entry_date__gte=today - timedelta(days=6)))
     hour = timezone.localtime().hour
+    year_ago = today.replace(year=today.year - 1) if today.month != 2 or today.day != 29 else date(today.year - 1, 2, 28)
     context = {
         'greeting': 'Bonjour' if 5 <= hour < 18 else 'Bonsoir',
         'recent_entries': entries[:4],
@@ -95,6 +113,7 @@ def dashboard(request):
         'on_this_day': entries.filter(
             entry_date__month=today.month, entry_date__day=today.day, entry_date__year__lt=today.year
         ).order_by('-photo', '-entry_date').first(),
+        'year_ago_entries': entries.filter(entry_date=year_ago),
         'latest_photo': entries.exclude(photo='').first(),
         'reminders': Reminder.objects.filter(owner=user, done=False)[:4],
         'overdue_count': Reminder.objects.filter(owner=user, done=False, remind_at__lt=timezone.now()).count(),
@@ -104,7 +123,8 @@ def dashboard(request):
         'entry_dates': entry_dates,
         'month_label': f'{MONTHS[today.month - 1]} {today.year}',
         'weekday_initials': ['L', 'M', 'M', 'J', 'V', 'S', 'D'],
-        'moods': Entry.Mood.choices,
+        'moods': EntreeJournal.Mood.choices,
+        'categories': EntreeJournal.Categorie.choices,
     }
     return render(request, 'front/dashboard.html', context)
 
@@ -115,6 +135,7 @@ def entry_list(request):
     entries = all_entries
     q = request.GET.get('q', '').strip()
     mood = request.GET.get('humeur', '')
+    categorie = request.GET.get('categorie', '')
     month = request.GET.get('mois', '')
     day = request.GET.get('jour', '')
     media = request.GET.get('media', '')
@@ -122,10 +143,16 @@ def entry_list(request):
 
     if q:
         entries = entries.filter(
-            Q(title__icontains=q) | Q(content__icontains=q) | Q(location__icontains=q) | Q(tags__icontains=q)
-        )
+            Q(title__icontains=q)
+            | Q(content__icontains=q)
+            | Q(location__icontains=q)
+            | Q(tags_legacy__icontains=q)
+            | Q(tags__name__icontains=q)
+        ).distinct()
     if mood in MOOD_ORDER:
         entries = entries.filter(mood=mood)
+    if categorie in EntreeJournal.Categorie.values:
+        entries = entries.filter(categorie=categorie)
     if month:
         try:
             parsed = datetime.strptime(month, '%Y-%m')
@@ -143,6 +170,8 @@ def entry_list(request):
         entries = entries.exclude(audio='')
     elif media == 'texte':
         entries = entries.filter(photo='', audio='')
+    elif media == 'verrouille':
+        entries = entries.filter(est_verrouillee=True)
     if order == 'ancien':
         entries = entries.order_by('entry_date', 'created_at')
 
@@ -153,10 +182,19 @@ def entry_list(request):
     ]
     context = {
         'page_obj': page_obj,
-        'filters': {'q': q, 'humeur': mood, 'mois': month, 'jour': day, 'media': media, 'tri': order},
-        'has_filters': any([q, mood, month, day, media]),
+        'filters': {
+            'q': q,
+            'humeur': mood,
+            'categorie': categorie,
+            'mois': month,
+            'jour': day,
+            'media': media,
+            'tri': order,
+        },
+        'has_filters': any([q, mood, categorie, month, day, media]),
         'month_options': month_options,
-        'moods': Entry.Mood.choices,
+        'moods': EntreeJournal.Mood.choices,
+        'categories': EntreeJournal.Categorie.choices,
         'total_count': all_entries.count(),
         'month_names': MONTHS,
     }
@@ -164,8 +202,69 @@ def entry_list(request):
 
 
 @member_required
+def calendar_view(request):
+    today = timezone.localdate()
+    try:
+        year = int(request.GET.get('annee', today.year))
+        month = int(request.GET.get('mois', today.month))
+        focus = date(year, month, 1)
+    except (TypeError, ValueError):
+        focus = today.replace(day=1)
+        year, month = focus.year, focus.month
+    weeks = calendar.Calendar(firstweekday=0).monthdatescalendar(year, month)
+    entry_dates = set(
+        _user_entries(request.user)
+        .filter(entry_date__year=year, entry_date__month=month)
+        .values_list('entry_date', flat=True)
+    )
+    prev_month = (focus - timedelta(days=1)).replace(day=1)
+    next_month = (focus + timedelta(days=32)).replace(day=1)
+    context = {
+        'weeks': weeks,
+        'entry_dates': entry_dates,
+        'month_label': f'{MONTHS[month - 1]} {year}',
+        'focus': focus,
+        'today': today,
+        'prev': prev_month,
+        'next': next_month,
+        'weekday_initials': ['L', 'M', 'M', 'J', 'V', 'S', 'D'],
+        'day_entries': _user_entries(request.user).filter(
+            entry_date__year=year, entry_date__month=month
+        )[:30],
+    }
+    return render(request, 'front/calendar.html', context)
+
+
+@member_required
+def year_ago(request):
+    today = timezone.localdate()
+    try:
+        target = today.replace(year=today.year - 1)
+    except ValueError:
+        target = date(today.year - 1, 2, 28)
+    entries = _user_entries(request.user).filter(
+        entry_date__month=target.month, entry_date__day=target.day, entry_date__year__lt=today.year
+    )
+    return render(
+        request,
+        'front/year_ago.html',
+        {'entries': entries, 'target': target, 'today': today},
+    )
+
+
+@member_required
 def entry_detail(request, pk):
-    entry = get_object_or_404(Entry, pk=pk, author=request.user)
+    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
+    if not _can_read_locked(request, entry):
+        form = UnlockEntryForm(request.POST or None)
+        if request.method == 'POST' and form.is_valid():
+            if entry.check_pin(form.cleaned_data['pin']):
+                _mark_unlocked(request, entry.pk)
+                messages.success(request, 'Entrée déverrouillée pour cette session.')
+                return redirect(entry)
+            form.add_error('pin', 'Code PIN incorrect.')
+        return render(request, 'front/entry_unlock.html', {'entry': entry, 'form': form})
+
     entries = _user_entries(request.user)
     newer = entries.filter(
         Q(entry_date__gt=entry.entry_date) | Q(entry_date=entry.entry_date, created_at__gt=entry.created_at)
@@ -181,11 +280,14 @@ def entry_create(request):
     initial = {}
     if request.GET.get('humeur') in MOOD_ORDER:
         initial['mood'] = request.GET['humeur']
+    if request.GET.get('categorie') in EntreeJournal.Categorie.values:
+        initial['categorie'] = request.GET['categorie']
     form = EntryForm(request.POST or None, request.FILES or None, initial=initial)
     if request.method == 'POST' and form.is_valid():
         entry = form.save(commit=False)
         entry.author = request.user
         entry.save()
+        form._apply_tags(entry)
         messages.success(request, 'Votre entrée a été enregistrée dans votre journal privé.')
         return redirect(entry)
     return render(request, 'front/entry_form.html', {'form': form, 'is_edit': False})
@@ -193,10 +295,13 @@ def entry_create(request):
 
 @member_required
 def entry_update(request, pk):
-    entry = get_object_or_404(Entry, pk=pk, author=request.user)
+    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
+    if entry.est_verrouillee and not _can_read_locked(request, entry):
+        messages.warning(request, 'Déverrouillez d’abord cette entrée pour la modifier.')
+        return redirect(entry)
     form = EntryForm(request.POST or None, request.FILES or None, instance=entry)
     if request.method == 'POST' and form.is_valid():
-        form.save()
+        entry = form.save()
         messages.success(request, 'Les modifications ont été enregistrées.')
         return redirect(entry)
     return render(request, 'front/entry_form.html', {'form': form, 'is_edit': True, 'entry': entry})
@@ -204,7 +309,7 @@ def entry_update(request, pk):
 
 @member_required
 def entry_delete(request, pk):
-    entry = get_object_or_404(Entry, pk=pk, author=request.user)
+    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
     if request.method == 'POST':
         title = entry.title
         entry.delete()
@@ -215,7 +320,9 @@ def entry_delete(request, pk):
 
 @member_required
 def entry_media(request, pk, kind):
-    entry = get_object_or_404(Entry, pk=pk, author=request.user)
+    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
+    if entry.est_verrouillee and not _can_read_locked(request, entry):
+        raise Http404
     field = {'photo': entry.photo, 'audio': entry.audio}.get(kind)
     if not field:
         raise Http404
@@ -246,8 +353,11 @@ def memories(request):
     ]
     context = {
         'featured': featured,
-        'featured_is_anniversary': bool(featured and featured.entry_date.year < today.year
-                                        and (featured.entry_date.month, featured.entry_date.day) == (today.month, today.day)),
+        'featured_is_anniversary': bool(
+            featured
+            and featured.entry_date.year < today.year
+            and (featured.entry_date.month, featured.entry_date.day) == (today.month, today.day)
+        ),
         'page_obj': page_obj,
         'places': places,
         'voice_entries': entries.exclude(audio='')[:6],
@@ -272,7 +382,7 @@ def insights(request):
     weekday_counts = [0] * 7
     tags, places = Counter(), Counter()
     words = 0
-    for entry in entries.only('entry_date', 'tags', 'location', 'content'):
+    for entry in entries:
         weekday_counts[entry.entry_date.weekday()] += 1
         tags.update(tag.lower() for tag in entry.tag_list)
         if entry.location:
@@ -303,15 +413,29 @@ def insights(request):
 @member_required
 def reminder_list(request):
     reminders = Reminder.objects.filter(owner=request.user)
-    form = ReminderForm(request.POST or None)
-    if request.method == 'POST' and form.is_valid():
+    form = ReminderForm(request.POST or None) if request.POST.get('form') != 'quotidien' else ReminderForm()
+    rappel, _ = Rappel.objects.get_or_create(owner=request.user)
+    quotidien_form = RappelQuotidienForm(
+        request.POST if request.POST.get('form') == 'quotidien' else None,
+        instance=rappel,
+    )
+
+    if request.method == 'POST' and request.POST.get('form') == 'quotidien':
+        if quotidien_form.is_valid():
+            quotidien_form.save()
+            messages.success(request, 'Rappel quotidien enregistré.')
+            return redirect('journal:reminders')
+    elif request.method == 'POST' and form.is_valid():
         reminder = form.save(commit=False)
         reminder.owner = request.user
         reminder.save()
-        messages.success(request, 'Rappel ajouté.')
+        messages.success(request, 'Rappel ponctuel ajouté.')
         return redirect('journal:reminders')
+
     context = {
         'form': form,
+        'quotidien_form': quotidien_form,
+        'rappel': rappel,
         'pending': reminders.filter(done=False),
         'completed': reminders.filter(done=True).order_by('-remind_at')[:10],
         'now': timezone.now(),
@@ -353,15 +477,54 @@ def reminder_delete(request, pk):
 
 
 @member_required
+def notification_center(request):
+    notifications = Notification.objects.filter(recipient=request.user)
+    page_obj = Paginator(notifications, 20).get_page(request.GET.get('page'))
+    return render(
+        request,
+        'front/notifications.html',
+        {
+            'page_obj': page_obj,
+            'unread_count': notifications.filter(lue=False).count(),
+        },
+    )
+
+
+@member_required
+@require_POST
+def notification_mark_read(request, pk):
+    notif = get_object_or_404(Notification, pk=pk, recipient=request.user)
+    notif.lue = True
+    notif.save(update_fields=['lue'])
+    return redirect('journal:notifications')
+
+
+@member_required
+@require_POST
+def notification_mark_all_read(request):
+    Notification.objects.filter(recipient=request.user, lue=False).update(lue=True)
+    messages.success(request, 'Toutes les notifications sont marquées comme lues.')
+    return redirect('journal:notifications')
+
+
+@member_required
 def export_entries(request):
     response = HttpResponse(content_type='text/csv; charset=utf-8')
     response['Content-Disposition'] = 'attachment; filename="esprithub-journal.csv"'
     response.write('\ufeff')
     writer = csv.writer(response, delimiter=';')
-    writer.writerow(['Date', 'Titre', 'Humeur', 'Lieu', 'Étiquettes', 'Texte', 'Photo', 'Note vocale'])
+    writer.writerow(['Date', 'Titre', 'Humeur', 'Catégorie', 'Lieu', 'Tags', 'Texte', 'Verrouillée', 'Photo', 'Note vocale'])
     for entry in _user_entries(request.user):
         writer.writerow([
-            entry.entry_date.isoformat(), entry.title, entry.get_mood_display(), entry.location,
-            ', '.join(entry.tag_list), entry.content, 'oui' if entry.photo else 'non', 'oui' if entry.audio else 'non',
+            entry.entry_date.isoformat(),
+            entry.title,
+            entry.get_mood_display(),
+            entry.get_categorie_display(),
+            entry.location,
+            ', '.join(entry.tag_list),
+            entry.content if not entry.est_verrouillee else '[verrouillée]',
+            'oui' if entry.est_verrouillee else 'non',
+            'oui' if entry.photo else 'non',
+            'oui' if entry.audio else 'non',
         ])
     return response

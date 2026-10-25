@@ -65,8 +65,16 @@
     <section class="card card-pad form-stack">
       <h2 class="card-title">Détails</h2>
       {% include "partials/field.html" with field=form.entry_date %}
+      {% include "partials/field.html" with field=form.categorie %}
       {% include "partials/field.html" with field=form.location icon="map-pin" %}
-      {% include "partials/field.html" with field=form.tags icon="tag" %}
+      {% include "partials/field.html" with field=form.tags_input icon="tag" %}
+    </section>
+
+    <section class="card card-pad form-stack">
+      <h2 class="card-title"><i data-lucide="lock-keyhole" aria-hidden="true"></i> Verrouillage</h2>
+      <p class="muted small">Protégez une entrée sensible avec un PIN. Vous le saisirez à chaque session pour la relire.</p>
+      {% include "partials/field.html" with field=form.pin icon="key-round" toggle=True %}
+      {% if form.clear_pin %}{% include "partials/field.html" with field=form.clear_pin %}{% endif %}
     </section>
 
     <section class="card card-pad form-stack" id="champ-photo">

@@ -74,15 +74,27 @@
   </section>
 
   <aside>
+    <section class="card card-pad sticky-card mb-4" aria-labelledby="daily-reminder-title">
+      <h2 id="daily-reminder-title" class="card-title"><i data-lucide="sun" aria-hidden="true"></i>Rappel quotidien</h2>
+      <p class="muted small mb-4">Chaque jour à l’heure choisie, une notification apparaît dans votre centre (via la commande cron).</p>
+      <form method="post" class="form-stack" data-loading novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="form" value="quotidien">
+        {% include "partials/field.html" with field=quotidien_form.heure %}
+        {% include "partials/field.html" with field=quotidien_form.actif %}
+        <button type="submit" class="btn btn-primary btn-block" data-loading-label="Enregistrement…"><span class="spinner" aria-hidden="true"></span><i data-lucide="check" aria-hidden="true"></i><span data-label>Enregistrer</span></button>
+      </form>
+    </section>
     <section class="card card-pad sticky-card" aria-labelledby="new-reminder-title">
-      <h2 id="new-reminder-title" class="card-title"><i data-lucide="plus" aria-hidden="true"></i>Nouveau rappel</h2>
+      <h2 id="new-reminder-title" class="card-title"><i data-lucide="plus" aria-hidden="true"></i>Rappel ponctuel</h2>
       {% include "partials/form_errors.html" %}
       <form method="post" class="form-stack" data-loading novalidate>
         {% csrf_token %}
+        <input type="hidden" name="form" value="ponctuel">
         {% include "partials/field.html" with field=form.title %}
         {% include "partials/field.html" with field=form.remind_at %}
         {% include "partials/field.html" with field=form.note %}
-        <button type="submit" class="btn btn-primary btn-block" data-loading-label="Ajout…"><span class="spinner" aria-hidden="true"></span><i data-lucide="plus" aria-hidden="true"></i><span data-label>Ajouter le rappel</span></button>
+        <button type="submit" class="btn btn-cta btn-block" data-loading-label="Ajout…"><span class="spinner" aria-hidden="true"></span><i data-lucide="plus" aria-hidden="true"></i><span data-label>Ajouter</span></button>
       </form>
     </section>
   </aside>

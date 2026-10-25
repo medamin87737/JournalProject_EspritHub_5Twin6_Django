@@ -1,4 +1,7 @@
+from datetime import time
+
 from django.conf import settings
+from django.contrib.auth.hashers import check_password, make_password
 from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.urls import reverse
@@ -8,7 +11,28 @@ PHOTO_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif']
 AUDIO_EXTENSIONS = ['webm', 'ogg', 'oga', 'mp3', 'm4a', 'wav', 'mp4', 'aac']
 
 
-class Entry(models.Model):
+class Tag(models.Model):
+    """Étiquette partagée entre les entrées d’un même auteur."""
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='tags')
+    name = models.CharField('nom', max_length=60)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+        verbose_name = 'tag'
+        verbose_name_plural = 'tags'
+        unique_together = [('owner', 'name')]
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        self.name = self.name.strip().lstrip('#').lower()
+        super().save(*args, **kwargs)
+
+
+class EntreeJournal(models.Model):
     class Mood(models.TextChoices):
         RADIANT = 'rayonnant', 'Rayonnant'
         HAPPY = 'heureux', 'Heureux'
@@ -16,13 +40,28 @@ class Entry(models.Model):
         CALM = 'calme', 'Calme'
         DIFFICULT = 'difficile', 'Difficile'
 
+    class Categorie(models.TextChoices):
+        PERSONNEL = 'personnel', 'Personnel'
+        FAMILLE = 'famille', 'Famille'
+        TRAVAIL = 'travail', 'Travail'
+        VOYAGE = 'voyage', 'Voyage'
+        SANTE = 'sante', 'Santé'
+        AUTRE = 'autre', 'Autre'
+
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='entries')
     title = models.CharField('titre', max_length=160)
-    content = models.TextField('texte', blank=True)
+    content = models.TextField('contenu', blank=True)
     mood = models.CharField('humeur', max_length=20, choices=Mood.choices, blank=True)
-    entry_date = models.DateField('date du souvenir', default=timezone.localdate)
+    entry_date = models.DateField('date', default=timezone.localdate)
     location = models.CharField('lieu', max_length=120, blank=True)
-    tags = models.CharField('étiquettes', max_length=200, blank=True)
+    categorie = models.CharField(
+        'catégorie', max_length=20, choices=Categorie.choices, default=Categorie.PERSONNEL, blank=True
+    )
+    tags = models.ManyToManyField(Tag, related_name='entrees', blank=True, verbose_name='tags')
+    # Champ texte conservé pour compatibilité / import ; synchronisé avec le M2M à l’enregistrement.
+    tags_legacy = models.CharField('étiquettes (texte)', max_length=200, blank=True)
+    est_verrouillee = models.BooleanField('verrouillée', default=False)
+    pin_hash = models.CharField('code PIN (hash)', max_length=128, blank=True)
     photo = models.FileField(
         'photo',
         upload_to='entries/photos/%Y/%m/',
@@ -40,8 +79,8 @@ class Entry(models.Model):
 
     class Meta:
         ordering = ['-entry_date', '-created_at']
-        verbose_name = 'entrée'
-        verbose_name_plural = 'entrées'
+        verbose_name = 'entrée de journal'
+        verbose_name_plural = 'entrées de journal'
 
     def __str__(self):
         return self.title
@@ -51,7 +90,11 @@ class Entry(models.Model):
 
     @property
     def tag_list(self):
-        return [tag.strip().lstrip('#') for tag in self.tags.split(',') if tag.strip()]
+        if self.pk:
+            names = list(self.tags.values_list('name', flat=True))
+            if names:
+                return names
+        return [tag.strip().lstrip('#') for tag in self.tags_legacy.split(',') if tag.strip()]
 
     @property
     def word_count(self):
@@ -61,6 +104,30 @@ class Entry(models.Model):
     def reading_minutes(self):
         return max(1, round(self.word_count / 200))
 
+    def set_pin(self, pin):
+        self.pin_hash = make_password(str(pin)) if pin else ''
+        self.est_verrouillee = bool(pin)
+
+    def check_pin(self, pin):
+        if not self.pin_hash:
+            return False
+        return check_password(str(pin), self.pin_hash)
+
+    def sync_tags_from_names(self, names):
+        """Crée / lie les Tag à partir d’une liste de noms."""
+        cleaned = []
+        for raw in names:
+            name = (raw or '').strip().lstrip('#').lower()
+            if name and name not in cleaned:
+                cleaned.append(name)
+        tag_objs = []
+        for name in cleaned:
+            tag, _ = Tag.objects.get_or_create(owner=self.author, name=name)
+            tag_objs.append(tag)
+        self.tags.set(tag_objs)
+        self.tags_legacy = ', '.join(cleaned)
+        EntreeJournal.objects.filter(pk=self.pk).update(tags_legacy=self.tags_legacy)
+
     def delete(self, *args, **kwargs):
         for field in (self.photo, self.audio):
             if field:
@@ -68,7 +135,13 @@ class Entry(models.Model):
         return super().delete(*args, **kwargs)
 
 
+# Alias pour le code existant (back-office, tests, comptes).
+Entry = EntreeJournal
+
+
 class Reminder(models.Model):
+    """Rappel ponctuel (tâche à une date/heure précise)."""
+
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='reminders')
     title = models.CharField('intitulé', max_length=160)
     note = models.TextField('précision', blank=True)
@@ -78,8 +151,8 @@ class Reminder(models.Model):
 
     class Meta:
         ordering = ['done', 'remind_at']
-        verbose_name = 'rappel'
-        verbose_name_plural = 'rappels'
+        verbose_name = 'rappel ponctuel'
+        verbose_name_plural = 'rappels ponctuels'
 
     def __str__(self):
         return self.title
@@ -87,3 +160,46 @@ class Reminder(models.Model):
     @property
     def is_overdue(self):
         return not self.done and self.remind_at < timezone.now()
+
+
+class Rappel(models.Model):
+    """Rappel quotidien : relance l’utilisateur à une heure fixe via le cron."""
+
+    owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='rappel_quotidien')
+    heure = models.TimeField('heure', default=time(21, 0))
+    actif = models.BooleanField('actif', default=True)
+    last_sent_on = models.DateField('dernier envoi', null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'rappel quotidien'
+        verbose_name_plural = 'rappels quotidiens'
+
+    def __str__(self):
+        etat = 'actif' if self.actif else 'inactif'
+        return f'{self.owner} — {self.heure:%H:%M} ({etat})'
+
+
+class Notification(models.Model):
+    class Type(models.TextChoices):
+        RAPPEL = 'rappel', 'Rappel'
+        VOCALE = 'vocale', 'Note vocale'
+        RESUME = 'resume', 'Résumé IA'
+        ILLUSTRATION = 'illustration', 'Illustration IA'
+        PHOTO = 'photo', 'Photo'
+        SYSTEME = 'systeme', 'Système'
+
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
+    type = models.CharField('type', max_length=20, choices=Type.choices, default=Type.SYSTEME)
+    message = models.CharField('message', max_length=400)
+    lue = models.BooleanField('lue', default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'notification'
+        verbose_name_plural = 'notifications'
+
+    def __str__(self):
+        return self.message

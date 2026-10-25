@@ -83,13 +83,16 @@ class JournalTests(TestCase):
     def test_entry_lifecycle(self):
         response = self.client.post(reverse('journal:entry_create'), {
             'title': 'Un dimanche', 'entry_date': timezone.localdate().isoformat(), 'mood': 'paisible',
-            'content': 'Le soleil passait entre les arbres.', 'location': 'Sidi Bou Saïd', 'tags': 'famille, gratitude',
+            'content': 'Le soleil passait entre les arbres.', 'location': 'Sidi Bou Saïd',
+            'tags_input': 'famille, gratitude', 'categorie': 'famille',
         })
         entry = Entry.objects.get(title='Un dimanche')
         self.assertRedirects(response, entry.get_absolute_url())
         self.assertEqual(entry.tag_list, ['famille', 'gratitude'])
+        self.assertEqual(entry.categorie, 'famille')
 
-        for name in ('journal:dashboard', 'journal:entry_list', 'journal:memories', 'journal:insights'):
+        for name in ('journal:dashboard', 'journal:entry_list', 'journal:memories', 'journal:insights',
+                     'journal:calendar', 'journal:year_ago', 'journal:notifications'):
             self.assertEqual(self.client.get(reverse(name)).status_code, 200, name)
         self.assertContains(self.client.get(reverse('journal:entry_list'), {'q': 'soleil'}), 'Un dimanche')
         self.assertNotContains(self.client.get(reverse('journal:entry_list'), {'humeur': 'difficile'}), 'Un dimanche')
@@ -97,6 +100,7 @@ class JournalTests(TestCase):
 
         response = self.client.post(reverse('journal:entry_update', args=[entry.pk]), {
             'title': 'Un beau dimanche', 'entry_date': entry.entry_date.isoformat(), 'content': 'Modifié.',
+            'categorie': 'personnel', 'tags_input': 'famille',
         })
         self.assertRedirects(response, entry.get_absolute_url())
         entry.refresh_from_db()
@@ -162,8 +166,10 @@ class JournalTests(TestCase):
 
     def test_reminders(self):
         when = (timezone.localtime() + timedelta(days=1)).strftime('%Y-%m-%dT%H:%M')
-        self.assertRedirects(self.client.post(reverse('journal:reminders'), {'title': 'Écrire', 'remind_at': when}),
-                             reverse('journal:reminders'))
+        self.assertRedirects(
+            self.client.post(reverse('journal:reminders'), {'form': 'ponctuel', 'title': 'Écrire', 'remind_at': when}),
+            reverse('journal:reminders'),
+        )
         reminder = Reminder.objects.get(title='Écrire')
         self.client.post(reverse('journal:reminder_toggle', args=[reminder.pk]), {'next': 'https://evil.example'})
         reminder.refresh_from_db()
@@ -174,6 +180,40 @@ class JournalTests(TestCase):
         self.client.force_login(self.user)
         self.client.post(reverse('journal:reminder_delete', args=[reminder.pk]))
         self.assertFalse(Reminder.objects.exists())
+
+        self.assertRedirects(
+            self.client.post(reverse('journal:reminders'), {'form': 'quotidien', 'heure': '21:00', 'actif': 'on'}),
+            reverse('journal:reminders'),
+        )
+        from .models import Rappel
+        self.assertTrue(Rappel.objects.get(owner=self.user).actif)
+
+    def test_pin_lock_and_notifications(self):
+        from .models import Notification
+        from .services import NotificationService
+
+        entry = Entry.objects.create(author=self.user, title='Secret', content='contenu-confidentiel-xyz')
+        entry.set_pin('1234')
+        entry.save(update_fields=['pin_hash', 'est_verrouillee'])
+        entry.refresh_from_db()
+        self.assertTrue(entry.est_verrouillee)
+        response = self.client.get(reverse('journal:entry_detail', args=[entry.pk]))
+        self.assertContains(response, 'protégée')
+        self.assertNotContains(response, 'contenu-confidentiel-xyz')
+        self.assertEqual(
+            self.client.post(reverse('journal:entry_detail', args=[entry.pk]), {'pin': '0000'}).status_code, 200
+        )
+        response = self.client.post(reverse('journal:entry_detail', args=[entry.pk]), {'pin': '1234'})
+        self.assertRedirects(response, entry.get_absolute_url())
+        self.assertContains(self.client.get(entry.get_absolute_url()), 'contenu-confidentiel-xyz')
+
+        NotificationService.envoyer(self.user, 'rappel', 'Écrivez aujourd’hui')
+        self.assertEqual(Notification.objects.filter(recipient=self.user, lue=False).count(), 1)
+        self.assertEqual(self.client.get(reverse('journal:notifications')).status_code, 200)
+        notif = Notification.objects.get(recipient=self.user)
+        self.client.post(reverse('journal:notification_read', args=[notif.pk]))
+        notif.refresh_from_db()
+        self.assertTrue(notif.lue)
 
     def test_profile_update_and_export(self):
         response = self.client.post(reverse('profile'), {'first_name': 'Maya', 'last_name': 'Amrani', 'email': 'maya@example.com'})

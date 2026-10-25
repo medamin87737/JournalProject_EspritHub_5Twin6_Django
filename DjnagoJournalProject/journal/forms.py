@@ -2,28 +2,51 @@ from django import forms
 
 from accounts.forms import StyledFormMixin
 
-from .models import Entry, Reminder
+from .models import EntreeJournal, Rappel, Reminder
 
 MAX_PHOTO_MB = 10
 MAX_AUDIO_MB = 25
 
 
 class EntryForm(StyledFormMixin, forms.ModelForm):
+    tags_input = forms.CharField(
+        label='Tags',
+        required=False,
+        help_text='Séparez les tags par des virgules : famille, voyage, gratitude.',
+    )
     remove_photo = forms.BooleanField(label='Retirer la photo actuelle', required=False)
     remove_audio = forms.BooleanField(label='Retirer la note vocale actuelle', required=False)
+    pin = forms.CharField(
+        label='Code PIN (4 à 6 chiffres)',
+        required=False,
+        max_length=6,
+        min_length=4,
+        widget=forms.PasswordInput(attrs={'inputmode': 'numeric', 'autocomplete': 'new-password'}),
+        help_text='Laissez vide pour une entrée non verrouillée. Remplissez pour verrouiller.',
+    )
+    clear_pin = forms.BooleanField(label='Retirer le verrouillage PIN', required=False)
 
     class Meta:
-        model = Entry
-        fields = ('title', 'entry_date', 'mood', 'content', 'location', 'tags', 'photo', 'audio')
+        model = EntreeJournal
+        fields = (
+            'title',
+            'entry_date',
+            'mood',
+            'categorie',
+            'content',
+            'location',
+            'photo',
+            'audio',
+        )
         widgets = {
             'entry_date': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
             'mood': forms.RadioSelect,
+            'categorie': forms.Select,
             'content': forms.Textarea(attrs={'rows': 10, 'dir': 'auto'}),
             'photo': forms.FileInput(attrs={'accept': 'image/*'}),
             'audio': forms.FileInput(attrs={'accept': 'audio/*'}),
         }
         help_texts = {
-            'tags': 'Séparez les étiquettes par des virgules : famille, voyage, gratitude.',
             'photo': f'JPG, PNG, WEBP ou GIF — {MAX_PHOTO_MB} Mo maximum.',
             'audio': f'Enregistrez directement ou importez un fichier audio — {MAX_AUDIO_MB} Mo maximum.',
         }
@@ -32,15 +55,23 @@ class EntryForm(StyledFormMixin, forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields['mood'].required = False
         self.fields['mood'].choices = [c for c in self.fields['mood'].choices if c[0]] + [('', 'Non précisée')]
+        self.fields['categorie'].required = False
         self.fields['title'].widget.attrs.update({'placeholder': 'Donnez un titre à ce moment…'})
         self.fields['content'].widget.attrs.update({'placeholder': 'Écrivez librement ici…'})
         self.fields['location'].widget.attrs.update({'placeholder': 'ex. Sidi Bou Saïd'})
-        self.fields['tags'].widget.attrs.update({'placeholder': 'famille, gratitude'})
-        self._previous_files = {'photo': self.instance.photo.name, 'audio': self.instance.audio.name}
+        self.fields['tags_input'].widget.attrs.update({'placeholder': 'famille, gratitude', 'class': 'input'})
+        if self.instance.pk:
+            self.fields['tags_input'].initial = ', '.join(self.instance.tag_list)
+        self._previous_files = {
+            'photo': self.instance.photo.name if self.instance.pk else '',
+            'audio': self.instance.audio.name if self.instance.pk else '',
+        }
         if not (self.instance.pk and self.instance.photo):
             del self.fields['remove_photo']
         if not (self.instance.pk and self.instance.audio):
             del self.fields['remove_audio']
+        if not (self.instance.pk and self.instance.est_verrouillee):
+            del self.fields['clear_pin']
 
     def clean_photo(self):
         photo = self.cleaned_data.get('photo')
@@ -54,6 +85,12 @@ class EntryForm(StyledFormMixin, forms.ModelForm):
             raise forms.ValidationError(f'La note vocale dépasse {MAX_AUDIO_MB} Mo.')
         return audio
 
+    def clean_pin(self):
+        pin = (self.cleaned_data.get('pin') or '').strip()
+        if pin and not pin.isdigit():
+            raise forms.ValidationError('Le PIN ne doit contenir que des chiffres.')
+        return pin
+
     def clean(self):
         cleaned = super().clean()
         has_text = bool((cleaned.get('content') or '').strip())
@@ -64,7 +101,7 @@ class EntryForm(StyledFormMixin, forms.ModelForm):
 
     def save(self, commit=True):
         entry = super().save(commit=False)
-        storage = Entry._meta.get_field('photo').storage
+        storage = EntreeJournal._meta.get_field('photo').storage
         for name in ('photo', 'audio'):
             previous = self._previous_files[name]
             if name in self.changed_data:
@@ -74,9 +111,36 @@ class EntryForm(StyledFormMixin, forms.ModelForm):
                 if previous:
                     storage.delete(previous)
                 setattr(entry, name, '')
+
+        pin = self.cleaned_data.get('pin')
+        if self.cleaned_data.get('clear_pin'):
+            entry.set_pin('')
+        elif pin:
+            entry.set_pin(pin)
+
+        tags_raw = self.cleaned_data.get('tags_input') or ''
+        self._pending_tag_names = [part.strip() for part in tags_raw.split(',')]
+        entry.tags_legacy = ', '.join(
+            n.strip().lstrip('#').lower() for n in self._pending_tag_names if n.strip()
+        )
+
         if commit:
             entry.save()
+            self._apply_tags(entry)
         return entry
+
+    def _apply_tags(self, entry):
+        if entry.pk and entry.author_id:
+            entry.sync_tags_from_names(getattr(self, '_pending_tag_names', []))
+
+
+class UnlockEntryForm(StyledFormMixin, forms.Form):
+    pin = forms.CharField(
+        label='Code PIN',
+        max_length=6,
+        min_length=4,
+        widget=forms.PasswordInput(attrs={'inputmode': 'numeric', 'autocomplete': 'one-time-code'}),
+    )
 
 
 class ReminderForm(StyledFormMixin, forms.ModelForm):
@@ -93,3 +157,18 @@ class ReminderForm(StyledFormMixin, forms.ModelForm):
         self.fields['remind_at'].input_formats = ['%Y-%m-%dT%H:%M']
         self.fields['title'].widget.attrs.update({'placeholder': 'ex. Écrire sur ma journée'})
         self.fields['note'].widget.attrs.update({'placeholder': 'Une précision (facultatif)'})
+
+
+class RappelQuotidienForm(StyledFormMixin, forms.ModelForm):
+    class Meta:
+        model = Rappel
+        fields = ('heure', 'actif')
+        widgets = {'heure': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M')}
+        help_texts = {
+            'heure': 'Heure à laquelle EspritHub vous relance chaque jour pour écrire.',
+            'actif': 'Décochez pour suspendre les rappels quotidiens.',
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['heure'].input_formats = ['%H:%M', '%H:%M:%S']

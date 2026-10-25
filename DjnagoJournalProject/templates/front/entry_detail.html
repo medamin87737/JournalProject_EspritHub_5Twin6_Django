@@ -11,10 +11,11 @@
       <span class="eyebrow">{{ entry.entry_date|date:"l j F Y" }}</span>
       <h1>{{ entry.title }}</h1>
       <div class="entry-meta">
+        {% if entry.categorie %}<span class="badge no-dot">{{ entry.get_categorie_display }}</span>{% endif %}
         {% if entry.mood %}<span class="mood mood-{{ entry.mood }}">{{ entry.get_mood_display }}</span>{% endif %}
         {% if entry.location %}<span><i data-lucide="map-pin" aria-hidden="true"></i>{{ entry.location }}</span>{% endif %}
         {% if entry.content %}<span><i data-lucide="clock-3" aria-hidden="true"></i>{{ entry.reading_minutes }} min de lecture</span>{% endif %}
-        <span><i data-lucide="lock-keyhole" aria-hidden="true"></i>Privée</span>
+        {% if entry.est_verrouillee %}<span class="badge badge-warning no-dot"><i data-lucide="lock" aria-hidden="true"></i>PIN</span>{% else %}<span><i data-lucide="lock-keyhole" aria-hidden="true"></i>Privée</span>{% endif %}
       </div>
     </div>
     <div class="entry-view-actions">

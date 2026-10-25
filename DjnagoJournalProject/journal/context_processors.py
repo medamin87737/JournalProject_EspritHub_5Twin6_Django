@@ -21,11 +21,12 @@ STOCK_MEDIA = {
 def site(request):
     context = {'STOCK': STOCK_MEDIA, 'today': timezone.localdate(), 'DEBUG_MODE': settings.DEBUG}
     user = getattr(request, 'user', None)
-    if user is not None and user.is_authenticated:
-        from .models import Entry, Reminder
+    if user is not None and user.is_authenticated and not getattr(user, 'is_admin', False):
+        from .models import EntreeJournal, Notification, Reminder
 
         context['nav_counts'] = {
-            'entries': Entry.objects.filter(author=user).count(),
+            'entries': EntreeJournal.objects.filter(author=user).count(),
             'reminders': Reminder.objects.filter(owner=user, done=False).count(),
+            'notifications': Notification.objects.filter(recipient=user, lue=False).count(),
         }
     return context

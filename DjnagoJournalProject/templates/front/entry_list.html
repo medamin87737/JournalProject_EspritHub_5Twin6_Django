@@ -9,6 +9,8 @@
     <p class="muted">{% if total_count %}{{ total_count }} entrée{{ total_count|pluralize }}, écrite{{ total_count|pluralize }} à votre rythme.{% else %}Toutes vos entrées, réunies au même endroit.{% endif %}</p>
   </div>
   <div class="page-head-actions">
+    <a class="btn" href="{% url 'journal:calendar' %}"><i data-lucide="calendar-days" aria-hidden="true"></i><span class="hide-sm">Calendrier</span></a>
+    <a class="btn" href="{% url 'journal:year_ago' %}"><i data-lucide="history" aria-hidden="true"></i><span class="hide-sm">Il y a un an</span></a>
     {% if total_count %}<a class="btn" href="{% url 'journal:export' %}"><i data-lucide="download" aria-hidden="true"></i><span class="hide-sm">Exporter</span></a>{% endif %}
     <a class="btn btn-cta" href="{% url 'journal:entry_create' %}"><i data-lucide="plus" aria-hidden="true"></i>Nouvelle entrée</a>
   </div>
@@ -27,6 +29,11 @@
       <option value="">Toutes les humeurs</option>
       {% for value, label in moods %}<option value="{{ value }}" {% if filters.humeur == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
+    <label class="sr-only" for="filter-cat">Catégorie</label>
+    <select id="filter-cat" class="input select" name="categorie" data-autosubmit>
+      <option value="">Toutes les catégories</option>
+      {% for value, label in categories %}<option value="{{ value }}" {% if filters.categorie == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
     <label class="sr-only" for="filter-month">Mois</label>
     <select id="filter-month" class="input select" name="mois" data-autosubmit>
       <option value="">Tous les mois</option>
@@ -38,6 +45,7 @@
       <option value="photo" {% if filters.media == 'photo' %}selected{% endif %}>Avec photo</option>
       <option value="audio" {% if filters.media == 'audio' %}selected{% endif %}>Avec note vocale</option>
       <option value="texte" {% if filters.media == 'texte' %}selected{% endif %}>Texte seul</option>
+      <option value="verrouille" {% if filters.media == 'verrouille' %}selected{% endif %}>Verrouillées</option>
     </select>
     <label class="sr-only" for="filter-order">Tri</label>
     <select id="filter-order" class="input select" name="tri" data-autosubmit>
