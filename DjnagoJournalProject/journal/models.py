@@ -74,6 +74,8 @@ class EntreeJournal(models.Model):
         blank=True,
         validators=[FileExtensionValidator(AUDIO_EXTENSIONS)],
     )
+    # Vecteur d’embedding pour la recherche « même émotion / thème » (Gemini).
+    embedding = models.JSONField('embedding', default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

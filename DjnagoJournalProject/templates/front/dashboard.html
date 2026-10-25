@@ -23,6 +23,24 @@
         <span class="eyebrow"><i data-lucide="pen-line" aria-hidden="true"></i>Aujourd’hui</span>
         <h2 id="compose-title">Qu’aimeriez-vous garder de cette journée&nbsp;?</h2>
       </div>
+      {% if ai_ready %}
+      <div class="ai-prompt-day" data-ai-prompt>
+        <div class="ai-prompt-day-copy">
+          <span class="eyebrow eyebrow-pink"><i data-lucide="sparkles" aria-hidden="true"></i>Prompt du jour</span>
+          <p data-ai-prompt-text>{% if prompt_du_jour %}{{ prompt_du_jour }}{% else %}Cliquez pour générer une question personnelle du jour.{% endif %}</p>
+        </div>
+        <div class="ai-prompt-day-actions">
+          {% if prompt_du_jour %}
+          <a class="btn btn-primary btn-sm" href="{% url 'journal:entry_create' %}?prompt={{ prompt_du_jour|urlencode }}" data-ai-prompt-write><i data-lucide="pen-line" aria-hidden="true"></i>Écrire à partir de ça</a>
+          {% else %}
+          <a class="btn btn-primary btn-sm" href="{% url 'journal:entry_create' %}" data-ai-prompt-write hidden><i data-lucide="pen-line" aria-hidden="true"></i>Écrire à partir de ça</a>
+          {% endif %}
+          <button type="button" class="btn btn-soft btn-sm" data-ai-prompt-refresh data-url="{% url 'journal:ai_prompt' %}"><i data-lucide="refresh-cw" aria-hidden="true"></i>{% if prompt_du_jour %}Autre question{% else %}Générer{% endif %}</button>
+        </div>
+      </div>
+      {% else %}
+      <p class="ai-hint muted small">Ajoutez <code>GEMINI_API_KEY</code> dans <code>.env</code> pour le prompt du jour (clé gratuite&nbsp;: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>).</p>
+      {% endif %}
       <a class="compose-prompt" href="{% url 'journal:entry_create' %}">
         <span>Commencez à écrire librement…</span>
         <i data-lucide="arrow-right" aria-hidden="true"></i>

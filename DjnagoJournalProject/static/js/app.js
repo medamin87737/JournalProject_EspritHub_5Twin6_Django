@@ -322,6 +322,170 @@
     setState("idle");
   }
 
+  function csrfToken() {
+    const input = document.querySelector("[name=csrfmiddlewaretoken]");
+    if (input && input.value) return input.value;
+    const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : "";
+  }
+
+  async function postJson(url, payload) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfToken(),
+        Accept: "application/json",
+      },
+      credentials: "same-origin",
+      body: JSON.stringify(payload || {}),
+    });
+    let data = {};
+    try {
+      data = await response.json();
+    } catch (_) {
+      data = {};
+    }
+    if (!response.ok || data.ok === false) {
+      throw new Error(data.error || "La requête IA a échoué.");
+    }
+    return data;
+  }
+
+  function formPayload(root) {
+    const form = root.closest("form") || document.querySelector(".entry-form");
+    if (!form) return {};
+    const mood = form.querySelector('input[name="mood"]:checked');
+    return {
+      title: form.querySelector("#id_title")?.value || "",
+      content: form.querySelector("#id_content")?.value || "",
+      mood: mood ? mood.value : "",
+      entry_date: form.querySelector("#id_entry_date")?.value || "",
+    };
+  }
+
+  function setAiStatus(el, message, isError) {
+    if (!el) return;
+    el.hidden = !message;
+    el.textContent = message || "";
+    el.classList.toggle("is-error", Boolean(isError));
+  }
+
+  function initAiForm() {
+    const root = $("[data-ai-form]");
+    if (!root || root.hasAttribute("data-ai-off")) return;
+    const status = $("[data-ai-status]", root);
+    const results = $("[data-ai-results]", root);
+    const tagsInput = document.querySelector("#id_tags_input");
+
+    root.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-ai-action]");
+      if (!button || button.disabled) return;
+      const action = button.getAttribute("data-ai-action");
+      const url =
+        action === "aide"
+          ? root.dataset.urlAide
+          : action === "tags"
+            ? root.dataset.urlTags
+            : root.dataset.urlMood;
+      if (!url) return;
+
+      button.disabled = true;
+      setAiStatus(status, "Gemini réfléchit…");
+      results.hidden = true;
+      results.innerHTML = "";
+
+      try {
+        const data = await postJson(url, formPayload(root));
+        if (action === "aide") {
+          setAiStatus(status, "Cliquez une piste pour l’ajouter au texte.");
+          (data.pistes || []).forEach((piste) => {
+            const li = document.createElement("li");
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "ai-suggest";
+            btn.textContent = piste;
+            btn.addEventListener("click", () => {
+              const content = document.querySelector("#id_content");
+              if (!content) return;
+              content.value = `${content.value.trim()}\n\n${piste}`.trim();
+              content.dispatchEvent(new Event("input", { bubbles: true }));
+            });
+            li.appendChild(btn);
+            results.appendChild(li);
+          });
+          results.hidden = false;
+        } else if (action === "tags") {
+          setAiStatus(status, "Cliquez un tag pour l’ajouter (vous validez).");
+          (data.tags || []).forEach((tag) => {
+            const li = document.createElement("li");
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "ai-suggest ai-tag";
+            btn.textContent = `#${tag}`;
+            btn.addEventListener("click", () => {
+              if (!tagsInput) return;
+              const current = tagsInput.value
+                .split(",")
+                .map((t) => t.trim())
+                .filter(Boolean);
+              if (!current.includes(tag)) current.push(tag);
+              tagsInput.value = current.join(", ");
+              tagsInput.dispatchEvent(new Event("input", { bubbles: true }));
+            });
+            li.appendChild(btn);
+            results.appendChild(li);
+          });
+          results.hidden = false;
+        } else if (action === "mood" && data.humeur) {
+          const radio = document.querySelector(`input[name="mood"][value="${data.humeur}"]`);
+          if (radio) {
+            radio.checked = true;
+            radio.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          setAiStatus(
+            status,
+            data.raison
+              ? `Humeur proposée : ${data.humeur}. ${data.raison}`
+              : `Humeur proposée : ${data.humeur}.`
+          );
+        }
+        refreshIcons();
+      } catch (error) {
+        setAiStatus(status, error.message || "Erreur IA.", true);
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
+  function initAiPrompt() {
+    const root = $("[data-ai-prompt]");
+    if (!root) return;
+    const refreshBtn = $("[data-ai-prompt-refresh]", root);
+    const textEl = $("[data-ai-prompt-text]", root);
+    const writeLink = $("[data-ai-prompt-write]", root);
+    if (!refreshBtn || !textEl) return;
+
+    refreshBtn.addEventListener("click", async () => {
+      refreshBtn.disabled = true;
+      try {
+        const data = await postJson(refreshBtn.dataset.url, {});
+        textEl.textContent = data.prompt || "";
+        if (writeLink && data.prompt) {
+          writeLink.hidden = false;
+          writeLink.href = writeLink.href.split("?")[0] + "?prompt=" + encodeURIComponent(data.prompt);
+        }
+        refreshBtn.innerHTML = '<i data-lucide="refresh-cw" aria-hidden="true"></i>Autre question';
+        refreshIcons();
+      } catch (error) {
+        textEl.textContent = error.message || "Impossible de rafraîchir le prompt.";
+      } finally {
+        refreshBtn.disabled = false;
+      }
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     refreshIcons();
     $$("a.is-active").forEach((link) => link.setAttribute("aria-current", "page"));
@@ -336,5 +500,7 @@
     initAutoSubmit();
     initPreviews();
     initRecorder();
+    initAiForm();
+    initAiPrompt();
   });
 })();

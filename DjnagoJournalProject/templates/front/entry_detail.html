@@ -58,6 +58,24 @@
   </footer>
 </article>
 
+{% if similar %}
+<section class="ai-similar" aria-labelledby="similar-title">
+  <div class="section-bar">
+    <div>
+      <h2 id="similar-title" class="section-title"><i data-lucide="sparkles" aria-hidden="true"></i> Même émotion / thème</h2>
+      <p class="muted small">Entrées proches de celle-ci (embeddings Gemini)</p>
+    </div>
+  </div>
+  <div class="entry-stack">
+    {% for item in similar %}
+    {% with entry=item.entry %}
+    {% include "partials/entry_card.html" %}
+    {% endwith %}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 {% if older or newer %}
 <nav class="entry-pager" aria-label="Entrées voisines">
   {% if older %}<a class="entry-pager-link" href="{{ older.get_absolute_url }}"><small><i data-lucide="arrow-left" aria-hidden="true"></i>Entrée précédente</small><strong>{{ older.title }}</strong></a>{% else %}<span></span>{% endif %}

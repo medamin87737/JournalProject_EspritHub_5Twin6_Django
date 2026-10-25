@@ -59,6 +59,28 @@
     </section>
 
     {% include "partials/field.html" with field=form.content extra_class="field-writing" %}
+
+    <section class="ai-assist" data-ai-form
+      data-url-aide="{% url 'journal:ai_aide' %}"
+      data-url-tags="{% url 'journal:ai_tags' %}"
+      data-url-mood="{% url 'journal:ai_mood' %}"
+      {% if not ai_ready %}data-ai-off{% endif %}
+      aria-labelledby="ai-assist-title">
+      <div class="ai-assist-head">
+        <span class="ai-assist-icon"><i data-lucide="sparkles" aria-hidden="true"></i></span>
+        <div>
+          <h2 id="ai-assist-title" class="card-title">Aide Gemini</h2>
+          <p class="muted small">{% if ai_ready %}Suggestions réelles à partir de votre texte — vous validez avant d’appliquer.{% else %}Configurez <code>GEMINI_API_KEY</code> (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">clé gratuite</a>) pour activer l’IA.{% endif %}</p>
+        </div>
+      </div>
+      <div class="ai-assist-actions">
+        <button type="button" class="btn btn-soft btn-sm" data-ai-action="aide" {% if not ai_ready %}disabled{% endif %}><i data-lucide="lightbulb" aria-hidden="true"></i>3 pistes d’écriture</button>
+        <button type="button" class="btn btn-soft btn-sm" data-ai-action="tags" {% if not ai_ready %}disabled{% endif %}><i data-lucide="tags" aria-hidden="true"></i>Suggérer des tags</button>
+        <button type="button" class="btn btn-soft btn-sm" data-ai-action="mood" {% if not ai_ready %}disabled{% endif %}><i data-lucide="heart-pulse" aria-hidden="true"></i>Détecter l’humeur</button>
+      </div>
+      <p class="ai-assist-status muted small" data-ai-status role="status" aria-live="polite" hidden></p>
+      <ul class="ai-assist-list" data-ai-results hidden></ul>
+    </section>
   </div>
 
   <aside class="entry-form-side">

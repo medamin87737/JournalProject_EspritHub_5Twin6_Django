@@ -165,6 +165,43 @@
 .mood-quick-item:hover { border-color: var(--mood-color); color: var(--text); }
 .compose-actions { display: flex; gap: var(--sp-2); }
 
+.ai-prompt-day {
+  position: relative; z-index: 1; display: grid; gap: var(--sp-3);
+  padding: var(--sp-4); border-radius: var(--r-md);
+  background: linear-gradient(135deg, var(--pink-50), var(--cobalt-50));
+  border: 1px solid var(--pink-100);
+}
+.ai-prompt-day-copy { display: grid; gap: var(--sp-2); }
+.ai-prompt-day-copy p { font-size: var(--fs-md); color: var(--text); margin: 0; line-height: 1.45; }
+.ai-prompt-day-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.ai-hint { position: relative; z-index: 1; margin: 0; }
+.ai-hint a { color: var(--cobalt); }
+
+.ai-assist {
+  margin-top: var(--sp-4); display: grid; gap: var(--sp-3);
+  padding: var(--sp-4); border-radius: var(--r-lg);
+  border: 1px dashed var(--border); background: var(--sand);
+}
+.ai-assist-head { display: flex; gap: var(--sp-3); align-items: flex-start; }
+.ai-assist-icon {
+  width: 36px; height: 36px; flex-shrink: 0; display: grid; place-items: center;
+  border-radius: var(--r-md); background: var(--cobalt-50); color: var(--cobalt);
+}
+.ai-assist-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.ai-assist-status { margin: 0; }
+.ai-assist-status.is-error { color: var(--cherry); }
+.ai-assist-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.ai-suggest {
+  width: 100%; text-align: left; padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-md); border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); font: inherit; cursor: pointer; transition: border-color var(--t-fast), background var(--t-fast);
+}
+.ai-suggest:hover { border-color: var(--cobalt); background: var(--cobalt-50); }
+.ai-suggest.ai-tag { display: inline-flex; width: auto; border-radius: var(--r-pill); padding: 6px 12px; font-size: var(--fs-xs); font-weight: 700; }
+.ai-assist-list:has(.ai-tag) { display: flex; flex-wrap: wrap; }
+.ai-similar { margin-top: var(--sp-8); display: grid; gap: var(--sp-4); }
+.ai-similar .section-title { display: inline-flex; align-items: center; gap: 8px; }
+
 .stat-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); }
 .stat-row-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: var(--sp-6); }
 .stat-tile {

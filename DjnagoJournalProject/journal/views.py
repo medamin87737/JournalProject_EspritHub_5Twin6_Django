@@ -4,15 +4,18 @@ import mimetypes
 from collections import Counter
 from datetime import date, datetime, timedelta
 
+import json
+
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db.models import Q
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from . import ai as journal_ai
 from .decorators import member_required
 from .forms import EntryForm, RappelQuotidienForm, ReminderForm, UnlockEntryForm
 from .models import EntreeJournal, Notification, Rappel, Reminder
@@ -125,8 +128,54 @@ def dashboard(request):
         'weekday_initials': ['L', 'M', 'M', 'J', 'V', 'S', 'D'],
         'moods': EntreeJournal.Mood.choices,
         'categories': EntreeJournal.Categorie.choices,
+        'prompt_du_jour': _prompt_du_jour(request),
+        'ai_ready': journal_ai.gemini_configured(),
     }
     return render(request, 'front/dashboard.html', context)
+
+
+def _prompt_du_jour(request):
+    """Cache le prompt Gemini une fois par jour et par utilisateur (session)."""
+    today = timezone.localdate().isoformat()
+    cache_key = f'prompt_du_jour:{today}'
+    cached = request.session.get(cache_key)
+    if cached:
+        return cached
+    if not journal_ai.gemini_configured():
+        return None
+    try:
+        prompt = journal_ai.prompt_du_jour(request.user, timezone.localdate())
+    except journal_ai.AIUnavailable:
+        return None
+    request.session[cache_key] = prompt
+    return prompt
+
+
+def _json_body(request):
+    try:
+        return json.loads(request.body.decode() or '{}')
+    except json.JSONDecodeError:
+        return {}
+
+
+def _ai_json(view):
+    """Enveloppe JSON : erreurs IA → 503 avec message clair (jamais de faux résultat)."""
+
+    def wrapper(request, *args, **kwargs):
+        if not journal_ai.gemini_configured():
+            return JsonResponse(
+                {
+                    'ok': False,
+                    'error': 'Clé Gemini manquante. Créez-en une (gratuit) sur https://aistudio.google.com/apikey',
+                },
+                status=503,
+            )
+        try:
+            return view(request, *args, **kwargs)
+        except journal_ai.AIUnavailable as exc:
+            return JsonResponse({'ok': False, 'error': str(exc)}, status=503)
+
+    return wrapper
 
 
 @member_required
@@ -272,7 +321,28 @@ def entry_detail(request, pk):
     older = entries.filter(
         Q(entry_date__lt=entry.entry_date) | Q(entry_date=entry.entry_date, created_at__lt=entry.created_at)
     ).first()
-    return render(request, 'front/entry_detail.html', {'entry': entry, 'newer': newer, 'older': older})
+    similar = []
+    if journal_ai.gemini_configured() and (entry.content or entry.title):
+        try:
+            similar = journal_ai.entrees_similaires(entry, limit=4)
+        except journal_ai.AIUnavailable:
+            similar = []
+    return render(
+        request,
+        'front/entry_detail.html',
+        {'entry': entry, 'newer': newer, 'older': older, 'similar': similar, 'ai_ready': journal_ai.gemini_configured()},
+    )
+
+
+def _save_embedding_best_effort(entry):
+    if not journal_ai.gemini_configured():
+        return
+    if not (entry.title or entry.content):
+        return
+    try:
+        journal_ai.update_entry_embedding(entry)
+    except journal_ai.AIUnavailable:
+        pass
 
 
 @member_required
@@ -282,15 +352,22 @@ def entry_create(request):
         initial['mood'] = request.GET['humeur']
     if request.GET.get('categorie') in EntreeJournal.Categorie.values:
         initial['categorie'] = request.GET['categorie']
+    if request.GET.get('prompt'):
+        initial['content'] = request.GET.get('prompt')
     form = EntryForm(request.POST or None, request.FILES or None, initial=initial)
     if request.method == 'POST' and form.is_valid():
         entry = form.save(commit=False)
         entry.author = request.user
         entry.save()
         form._apply_tags(entry)
+        _save_embedding_best_effort(entry)
         messages.success(request, 'Votre entrée a été enregistrée dans votre journal privé.')
         return redirect(entry)
-    return render(request, 'front/entry_form.html', {'form': form, 'is_edit': False})
+    return render(
+        request,
+        'front/entry_form.html',
+        {'form': form, 'is_edit': False, 'ai_ready': journal_ai.gemini_configured()},
+    )
 
 
 @member_required
@@ -302,9 +379,14 @@ def entry_update(request, pk):
     form = EntryForm(request.POST or None, request.FILES or None, instance=entry)
     if request.method == 'POST' and form.is_valid():
         entry = form.save()
+        _save_embedding_best_effort(entry)
         messages.success(request, 'Les modifications ont été enregistrées.')
         return redirect(entry)
-    return render(request, 'front/entry_form.html', {'form': form, 'is_edit': True, 'entry': entry})
+    return render(
+        request,
+        'front/entry_form.html',
+        {'form': form, 'is_edit': True, 'entry': entry, 'ai_ready': journal_ai.gemini_configured()},
+    )
 
 
 @member_required
@@ -528,3 +610,47 @@ def export_entries(request):
             'oui' if entry.audio else 'non',
         ])
     return response
+
+
+@member_required
+@require_POST
+@_ai_json
+def ai_aide_ecriture(request):
+    body = _json_body(request)
+    pistes = journal_ai.aide_ecriture(
+        title=body.get('title', ''),
+        mood=body.get('mood', ''),
+        entry_date=body.get('entry_date', ''),
+        content=body.get('content', ''),
+    )
+    return JsonResponse({'ok': True, 'pistes': pistes})
+
+
+@member_required
+@require_POST
+@_ai_json
+def ai_auto_tags(request):
+    body = _json_body(request)
+    tags = journal_ai.auto_tags(title=body.get('title', ''), content=body.get('content', ''))
+    return JsonResponse({'ok': True, 'tags': tags})
+
+
+@member_required
+@require_POST
+@_ai_json
+def ai_detect_mood(request):
+    body = _json_body(request)
+    result = journal_ai.detecter_humeur(title=body.get('title', ''), content=body.get('content', ''))
+    return JsonResponse({'ok': True, **result})
+
+
+@member_required
+@require_POST
+@_ai_json
+def ai_refresh_prompt(request):
+    today = timezone.localdate().isoformat()
+    cache_key = f'prompt_du_jour:{today}'
+    request.session.pop(cache_key, None)
+    prompt = journal_ai.prompt_du_jour(request.user, timezone.localdate())
+    request.session[cache_key] = prompt
+    return JsonResponse({'ok': True, 'prompt': prompt})

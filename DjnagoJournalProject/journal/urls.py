@@ -24,4 +24,8 @@ urlpatterns = [
     path('notifications/', views.notification_center, name='notifications'),
     path('notifications/<oid:pk>/lue/', views.notification_mark_read, name='notification_read'),
     path('notifications/tout-lu/', views.notification_mark_all_read, name='notifications_read_all'),
+    path('ia/aide-ecriture/', views.ai_aide_ecriture, name='ai_aide'),
+    path('ia/auto-tags/', views.ai_auto_tags, name='ai_tags'),
+    path('ia/humeur/', views.ai_detect_mood, name='ai_mood'),
+    path('ia/prompt-du-jour/', views.ai_refresh_prompt, name='ai_prompt'),
 ]
