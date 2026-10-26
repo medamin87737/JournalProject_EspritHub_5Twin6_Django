@@ -1,0 +1,5 @@
+{% extends "backoffice/base.html" %}
+{% block page_title %}Désactiver mon compte{% endblock %}
+{% block breadcrumb %}<a href="{% url 'profile' %}">Mon profil</a><span aria-current="page">Désactiver</span>{% endblock %}
+{% block heading %}Désactiver mon compte{% endblock %}
+{% block content %}{% include "accounts/_account_deactivate_body.html" %}{% endblock %}

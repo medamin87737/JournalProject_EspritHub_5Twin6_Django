@@ -10,6 +10,28 @@
 {% block content %}
 <div class="bo-detail">
   <div class="bo-detail-main">
+    <section class="panel" aria-labelledby="photo-title">
+      <header class="panel-head"><h2 id="photo-title">Photo de profil</h2></header>
+      <div class="profile-avatar-block bo-avatar-block">
+        {% if user.has_photo %}
+        <img class="avatar avatar-xl avatar-img" src="{% url 'profile_photo_media' %}" alt="Photo de profil">
+        {% else %}
+        <span class="avatar avatar-xl">{{ user|initials }}</span>
+        {% endif %}
+        <form method="post" action="{% url 'profile_photo' %}" enctype="multipart/form-data">
+          {% csrf_token %}
+          <label class="btn btn-sm" for="id_photo"><i data-lucide="camera" aria-hidden="true"></i> Changer</label>
+          <input type="file" name="photo" id="id_photo" accept="image/jpeg,image/png,image/webp" class="sr-only" onchange="this.form.requestSubmit()">
+        </form>
+        {% if user.has_photo %}
+        <form method="post" action="{% url 'profile_photo_delete' %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-sm btn-ghost">Retirer</button>
+        </form>
+        {% endif %}
+      </div>
+    </section>
+
     <section class="panel" aria-labelledby="info-title">
       <header class="panel-head"><h2 id="info-title">Informations personnelles</h2></header>
       {% include "partials/form_errors.html" %}
@@ -24,6 +46,31 @@
           <button type="submit" class="btn btn-primary" data-loading-label="Enregistrement…"><span class="spinner" aria-hidden="true"></span><i data-lucide="check" aria-hidden="true"></i><span data-label>Enregistrer</span></button>
         </div>
       </form>
+    </section>
+
+    <section class="panel" aria-labelledby="sec-title">
+      <header class="panel-head"><h2 id="sec-title">Sécurité</h2></header>
+      <ul class="access-list">
+        <li>
+          <span>E-mail</span>
+          <strong>
+            {% if user.email_verified %}Vérifié{% else %}Non vérifié{% endif %}
+            {% if not user.email_verified %}
+            <form method="post" action="{% url 'email_verify_send' %}" style="display:inline">{% csrf_token %}<button class="btn btn-sm" type="submit">Envoyer le lien</button></form>
+            {% endif %}
+          </strong>
+        </li>
+        <li>
+          <span>2FA</span>
+          <strong>
+            {% if user.totp_enabled %}
+            Activée — <a href="{% url 'totp_disable' %}">désactiver</a>
+            {% else %}
+            Inactive — <a href="{% url 'totp_setup' %}">activer (QR)</a>
+            {% endif %}
+          </strong>
+        </li>
+      </ul>
     </section>
   </div>
 
@@ -41,6 +88,13 @@
         {% csrf_token %}
         <button type="submit" class="btn btn-danger btn-block"><i data-lucide="log-out" aria-hidden="true"></i>Se déconnecter</button>
       </form>
+    </section>
+    <section class="panel" aria-labelledby="danger-title">
+      <header class="panel-head"><h2 id="danger-title">Zone dangereuse</h2></header>
+      <div class="form-stack">
+        <a class="btn btn-ghost btn-block" href="{% url 'account_deactivate' %}">Désactiver mon compte</a>
+        <a class="btn btn-danger btn-block" href="{% url 'account_delete' %}">Supprimer mon compte</a>
+      </div>
     </section>
   </aside>
 </div>

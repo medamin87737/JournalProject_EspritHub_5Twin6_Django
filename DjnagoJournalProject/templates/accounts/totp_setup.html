@@ -1,0 +1,13 @@
+{% extends "front/base.html" %}
+{% block title %}Activer la 2FA{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Sécurité</span>
+    <h1>Activer la 2FA</h1>
+    <p class="muted">Protégez votre compte avec un code temporaire (TOTP).</p>
+  </div>
+  <a class="btn btn-ghost" href="{% url 'profile' %}"><i data-lucide="arrow-left" aria-hidden="true"></i>Retour au profil</a>
+</header>
+{% include "accounts/_totp_setup_body.html" %}
+{% endblock %}

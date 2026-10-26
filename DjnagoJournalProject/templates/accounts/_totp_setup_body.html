@@ -1,0 +1,32 @@
+<div class="card card-pad totp-setup">
+  <ol class="totp-steps">
+    <li>
+      <strong>1. Installez une application</strong>
+      <p class="muted small">Google Authenticator, Microsoft Authenticator ou Authy sur votre téléphone.</p>
+    </li>
+    <li>
+      <strong>2. Scannez ce QR code</strong>
+      <figure class="totp-qr">
+        <img src="{{ qr_data_uri }}" width="220" height="220" alt="QR code pour configurer la double authentification">
+      </figure>
+      <p class="muted small">Impossible de scanner ? Saisissez la clé manuellement :</p>
+      <code class="totp-secret" aria-label="Clé secrète 2FA">{{ secret }}</code>
+    </li>
+    <li>
+      <strong>3. Confirmez avec le code affiché</strong>
+      {% include "partials/form_errors.html" %}
+      <form method="post" class="form-stack mt-3" data-loading novalidate autocomplete="off">
+        {% csrf_token %}
+        {% include "partials/field.html" with field=form.code icon="shield-check" %}
+        <div class="form-actions">
+          <a class="btn btn-ghost" href="{% url 'profile' %}">Annuler</a>
+          <button type="submit" class="btn btn-primary" data-loading-label="Activation…">
+            <span class="spinner" aria-hidden="true"></span>
+            <i data-lucide="shield-check" aria-hidden="true"></i>
+            <span data-label>Activer la 2FA</span>
+          </button>
+        </div>
+      </form>
+    </li>
+  </ol>
+</div>

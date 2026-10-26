@@ -1,0 +1,12 @@
+{% extends "front/base.html" %}
+{% block title %}Supprimer mon compte{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Zone dangereuse</span>
+    <h1>Supprimer mon compte</h1>
+    <p class="muted">Action définitive : le compte et les données associées seront effacés.</p>
+  </div>
+</header>
+{% include "accounts/_account_delete_body.html" %}
+{% endblock %}

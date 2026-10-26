@@ -1,9 +1,13 @@
 {% extends "base.html" %}
 {% load static ui %}
 {% block title %}{% block page_title %}Administration{% endblock %} · Gestion{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{% static 'css/backoffice.css' %}?v=5">{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{% static 'css/backoffice.css' %}?v=5">
+<link rel="stylesheet" href="{% static 'css/a11y.css' %}?v=7">
+{% endblock %}
 {% block body_class %}backoffice{% endblock %}
 {% block body %}
+{% include "partials/a11y_panel.html" %}
 <div class="bo-shell">
   <aside class="bo-sidebar" id="bo-sidebar" aria-label="Navigation de l’administration">
     <div class="bo-sidebar-head">
@@ -39,6 +43,7 @@
         {% block breadcrumb %}{% endblock %}
       </nav>
       <div class="bo-topbar-user">
+        {% include "partials/a11y_trigger.html" %}
         <span class="badge badge-info">Administrateur</span>
         <a class="bo-user-link" href="{% url 'profile' %}" title="Mon profil">
           <span class="avatar avatar-sm">{{ user|initials }}</span>

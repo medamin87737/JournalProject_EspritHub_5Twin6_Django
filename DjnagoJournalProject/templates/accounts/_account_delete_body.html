@@ -1,0 +1,16 @@
+<div class="card card-pad danger-zone">
+  <p class="mb-4"><strong>Attention :</strong> cette action est irréversible.</p>
+  {% include "partials/form_errors.html" %}
+  <form method="post" class="form-stack" data-loading novalidate>
+    {% csrf_token %}
+    {% include "partials/field.html" with field=form.password icon="key-round" %}
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="{% url 'profile' %}">Annuler</a>
+      <button type="submit" class="btn btn-danger" data-loading-label="Suppression…">
+        <span class="spinner" aria-hidden="true"></span>
+        <i data-lucide="trash-2" aria-hidden="true"></i>
+        <span data-label>Supprimer définitivement</span>
+      </button>
+    </div>
+  </form>
+</div>

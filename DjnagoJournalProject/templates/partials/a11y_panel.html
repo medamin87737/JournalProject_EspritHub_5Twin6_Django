@@ -1,0 +1,331 @@
+<div class="a11y-root" data-a11y>
+  <div class="a11y-backdrop" data-a11y-backdrop hidden></div>
+
+  <aside class="a11y-drawer" id="a11y-drawer" role="dialog" aria-modal="true" aria-labelledby="a11y-title" aria-describedby="a11y-desc" tabindex="-1" hidden>
+    <header class="a11y-drawer-head">
+      <div class="a11y-drawer-brand">
+        <span class="a11y-drawer-icon" aria-hidden="true"><i data-lucide="accessibility"></i></span>
+        <div>
+          <h2 id="a11y-title">Centre d’accessibilité</h2>
+          <p id="a11y-desc" class="a11y-drawer-desc">Personnalisez votre expérience de navigation</p>
+        </div>
+      </div>
+      <button type="button" class="a11y-icon-btn" data-a11y-close aria-label="Fermer le centre d’accessibilité">
+        <i data-lucide="x" aria-hidden="true"></i>
+      </button>
+    </header>
+
+    <div class="a11y-toolbar">
+      <label class="a11y-search">
+        <span class="sr-only">Rechercher un réglage</span>
+        <i data-lucide="search" aria-hidden="true"></i>
+        <input type="search" data-a11y-search placeholder="Rechercher un réglage…" autocomplete="off">
+      </label>
+      <p class="a11y-active-line"><span data-a11y-count-label>0</span> préférence(s) active(s)</p>
+    </div>
+
+    <div class="a11y-drawer-body" data-a11y-body>
+      <section class="a11y-section is-open" data-a11y-section data-tone="cobalt">
+        <button type="button" class="a11y-section-sum" data-a11y-acc aria-expanded="true">
+          <span class="a11y-section-ico" aria-hidden="true"><i data-lucide="type"></i></span>
+          <span class="a11y-section-label">Affichage et texte</span>
+          <i data-lucide="chevron-down" class="a11y-section-chevron" aria-hidden="true"></i>
+        </button>
+        <div class="a11y-cards" data-a11y-panel>
+          <div class="a11y-card" data-a11y-item data-keywords="texte taille zoom police">
+            <div class="a11y-card-top">
+              <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="a-large-small"></i></span>
+              <div>
+                <h3 class="a11y-card-title">Taille du texte</h3>
+                <p class="a11y-card-desc">Ajustez le zoom typographique (100 % à 200 %).</p>
+              </div>
+            </div>
+            <div class="a11y-slider-row">
+              <button type="button" class="a11y-icon-btn" data-a11y-font-down aria-label="Réduire la taille du texte">A−</button>
+              <input type="range" min="100" max="200" step="10" value="100" data-a11y-font-range aria-valuetext="100 pour cent" aria-label="Taille du texte">
+              <button type="button" class="a11y-icon-btn" data-a11y-font-up aria-label="Augmenter la taille du texte">A+</button>
+              <span class="a11y-value" data-a11y-font-value>100 %</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="a11y-section" data-a11y-section data-tone="cherry">
+        <button type="button" class="a11y-section-sum" data-a11y-acc aria-expanded="false">
+          <span class="a11y-section-ico" aria-hidden="true"><i data-lucide="palette"></i></span>
+          <span class="a11y-section-label">Couleurs et contraste</span>
+          <i data-lucide="chevron-down" class="a11y-section-chevron" aria-hidden="true"></i>
+        </button>
+        <div class="a11y-cards" data-a11y-panel>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="contraste">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="contrast"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Contraste élevé</span>
+              <span class="a11y-card-desc">Renforce texte, fonds et bordures.</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="contrast" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="contrast">Désactivé</span>
+          </label>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="sombre dark">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="moon"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Mode sombre</span>
+              <span class="a11y-card-desc">Thème sombre cohérent avec l’app.</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="dark" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="dark">Désactivé</span>
+          </label>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="gris">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="circle-dashed"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Niveaux de gris</span>
+              <span class="a11y-card-desc">Présentation désaturée.</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="grayscale" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="grayscale">Désactivé</span>
+          </label>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="liens souligner">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="underline"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Souligner les liens</span>
+              <span class="a11y-card-desc">Liens toujours soulignés.</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="underline" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="underline">Désactivé</span>
+          </label>
+          <div class="a11y-card" data-a11y-item data-keywords="filtre couleur dalton">
+            <div class="a11y-card-top">
+              <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="eye"></i></span>
+              <div>
+                <h3 class="a11y-card-title">Filtre de perception</h3>
+                <p class="a11y-card-desc">Aide visuelle optionnelle (non médicale).</p>
+              </div>
+            </div>
+            <select class="a11y-select" data-a11y-select-pref="colorFilter" aria-label="Filtre de perception des couleurs">
+              <option value="none">Aucun</option>
+              <option value="protanopia">Protanopie (simul.)</option>
+              <option value="deuteranopia">Deutéranopie (simul.)</option>
+              <option value="tritanopia">Tritanopie (simul.)</option>
+            </select>
+          </div>
+          <div class="a11y-card" data-a11y-item data-keywords="thème">
+            <div class="a11y-card-top">
+              <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="swatch-book"></i></span>
+              <div>
+                <h3 class="a11y-card-title">Thème prédéfini</h3>
+                <p class="a11y-card-desc">Palettes testées pour la lisibilité.</p>
+              </div>
+            </div>
+            <div class="a11y-theme-row" role="group" aria-label="Thèmes">
+              <button type="button" class="a11y-theme" data-a11y-theme="default" aria-pressed="true">Défaut</button>
+              <button type="button" class="a11y-theme" data-a11y-theme="soft" aria-pressed="false">Doux</button>
+              <button type="button" class="a11y-theme" data-a11y-theme="high" aria-pressed="false">Fort</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="a11y-section" data-a11y-section data-tone="pink">
+        <button type="button" class="a11y-section-sum" data-a11y-acc aria-expanded="false">
+          <span class="a11y-section-ico" aria-hidden="true"><i data-lucide="book-open"></i></span>
+          <span class="a11y-section-label">Lecture et lisibilité</span>
+          <i data-lucide="chevron-down" class="a11y-section-chevron" aria-hidden="true"></i>
+        </button>
+        <div class="a11y-cards" data-a11y-panel>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="police lisible">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="baseline"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Police lisible</span>
+              <span class="a11y-card-desc">Police système à haute lisibilité.</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="readableFont" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="readableFont">Désactivé</span>
+          </label>
+          <div class="a11y-card" data-a11y-item data-keywords="lettres espacement">
+            <div class="a11y-card-top">
+              <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="move-horizontal"></i></span>
+              <div>
+                <h3 class="a11y-card-title">Espacement des lettres</h3>
+                <p class="a11y-card-desc">Augmente l’espace entre caractères.</p>
+              </div>
+            </div>
+            <input type="range" min="0" max="8" step="1" value="0" data-a11y-range-pref="letterSpacing" aria-label="Espacement des lettres">
+          </div>
+          <div class="a11y-card" data-a11y-item data-keywords="lignes interligne">
+            <div class="a11y-card-top">
+              <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="rows-3"></i></span>
+              <div>
+                <h3 class="a11y-card-title">Espacement des lignes</h3>
+                <p class="a11y-card-desc">Interligne plus confortable.</p>
+              </div>
+            </div>
+            <input type="range" min="0" max="8" step="1" value="0" data-a11y-range-pref="lineHeight" aria-label="Espacement des lignes">
+          </div>
+          <div class="a11y-card" data-a11y-item data-keywords="mots">
+            <div class="a11y-card-top">
+              <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="space"></i></span>
+              <div>
+                <h3 class="a11y-card-title">Espacement des mots</h3>
+                <p class="a11y-card-desc">Plus d’air entre les mots.</p>
+              </div>
+            </div>
+            <input type="range" min="0" max="8" step="1" value="0" data-a11y-range-pref="wordSpacing" aria-label="Espacement des mots">
+          </div>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="alignement gauche">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="align-left"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Alignement à gauche</span>
+              <span class="a11y-card-desc">Texte aligné à gauche pour la lecture.</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="alignLeft" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="alignLeft">Désactivé</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="a11y-section" data-a11y-section data-tone="indigo">
+        <button type="button" class="a11y-section-sum" data-a11y-acc aria-expanded="false">
+          <span class="a11y-section-ico" aria-hidden="true"><i data-lucide="keyboard"></i></span>
+          <span class="a11y-section-label">Navigation et clavier</span>
+          <i data-lucide="chevron-down" class="a11y-section-chevron" aria-hidden="true"></i>
+        </button>
+        <div class="a11y-cards" data-a11y-panel>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="focus">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="scan"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Focus renforcé</span>
+              <span class="a11y-card-desc">Contour de focus très visible.</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="strongFocus" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="strongFocus">Désactivé</span>
+          </label>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="cibles boutons">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="mouse-pointer-click"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Grandes zones cliquables</span>
+              <span class="a11y-card-desc">Boutons et liens plus grands.</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="bigTargets" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="bigTargets">Désactivé</span>
+          </label>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="navigation simplifiée">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="list-filter"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Navigation simplifiée</span>
+              <span class="a11y-card-desc">Repères plus clairs, moins de bruit.</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="simpleNav" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="simpleNav">Désactivé</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="a11y-section" data-a11y-section data-tone="amber">
+        <button type="button" class="a11y-section-sum" data-a11y-acc aria-expanded="false">
+          <span class="a11y-section-ico" aria-hidden="true"><i data-lucide="sparkles"></i></span>
+          <span class="a11y-section-label">Mouvement et confort</span>
+          <i data-lucide="chevron-down" class="a11y-section-chevron" aria-hidden="true"></i>
+        </button>
+        <div class="a11y-cards" data-a11y-panel>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="animations motion transitions clignotement">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="pause"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Réduire les animations</span>
+              <span class="a11y-card-desc">Limite mouvements, transitions et clignotements.</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="motion" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="motion">Désactivé</span>
+          </label>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="effets">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="wand-sparkles"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Réduire les effets</span>
+              <span class="a11y-card-desc">Moins d’ombres et d’effets décoratifs.</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="reduceFx" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="reduceFx">Désactivé</span>
+          </label>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="confort yeux">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="sun-dim"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Confort visuel</span>
+              <span class="a11y-card-desc">Fonds plus doux (non médical).</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="comfort" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="comfort">Désactivé</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="a11y-section" data-a11y-section data-tone="teal">
+        <button type="button" class="a11y-section-sum" data-a11y-acc aria-expanded="false">
+          <span class="a11y-section-ico" aria-hidden="true"><i data-lucide="lightbulb"></i></span>
+          <span class="a11y-section-label">Compréhension</span>
+          <i data-lucide="chevron-down" class="a11y-section-chevron" aria-hidden="true"></i>
+        </button>
+        <div class="a11y-cards" data-a11y-panel>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="titres">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="heading"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Mettre en évidence les titres</span>
+              <span class="a11y-card-desc">Repérage plus clair des sections.</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="highlightHeadings" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="highlightHeadings">Désactivé</span>
+          </label>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="boutons liens">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="square-mouse-pointer"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Mettre en évidence les contrôles</span>
+              <span class="a11y-card-desc">Boutons et liens plus marqués.</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="highlightControls" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="highlightControls">Désactivé</span>
+          </label>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="lecture">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="newspaper"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Lecture facilitée</span>
+              <span class="a11y-card-desc">Largeur de ligne maîtrisée.</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="reading" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="reading">Désactivé</span>
+          </label>
+          <label class="a11y-card a11y-switch-card" data-a11y-item data-keywords="décoratif">
+            <span class="a11y-card-ico" aria-hidden="true"><i data-lucide="eye-off"></i></span>
+            <span class="a11y-card-copy">
+              <span class="a11y-card-title">Masquer le décoratif</span>
+              <span class="a11y-card-desc">Réduit les atmosphères décoratives.</span>
+            </span>
+            <input type="checkbox" data-a11y-pref="hideDeco" class="a11y-switch">
+            <span class="a11y-switch-ui" aria-hidden="true"></span>
+            <span class="a11y-state-label" data-state-for="hideDeco">Désactivé</span>
+          </label>
+        </div>
+      </section>
+    </div>
+
+    <footer class="a11y-drawer-foot">
+      <button type="button" class="a11y-reset-btn" data-a11y-reset>
+        <i data-lucide="rotate-ccw" aria-hidden="true"></i>
+        Réinitialiser les préférences
+      </button>
+      <p class="a11y-footnote">Ces réglages aident à personnaliser l’affichage ; ils ne remplacent pas les aides du système ou un lecteur d’écran.</p>
+    </footer>
+  </aside>
+</div>

@@ -1,0 +1,15 @@
+{% extends "public/base.html" %}
+{% block title %}Requête invalide{% endblock %}
+{% block content %}
+<section class="section">
+  <div class="container error-page">
+    <span class="empty-icon" aria-hidden="true"><i data-lucide="circle-alert"></i></span>
+    <span class="eyebrow">Erreur 400</span>
+    <h1>Requête invalide</h1>
+    <p class="lead">La demande envoyée n’est pas valide. Vérifiez l’adresse ou revenez à l’accueil.</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="{% url 'home' %}">Accueil</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

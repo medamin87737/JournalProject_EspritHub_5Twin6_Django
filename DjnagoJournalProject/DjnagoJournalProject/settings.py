@@ -223,8 +223,26 @@ LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'journal:dashboard'
 LOGOUT_REDIRECT_URL = 'home'
 
-EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
-DEFAULT_FROM_EMAIL = 'EspritHub <no-reply@esprithub.local>'
+# E-mail : console par défaut. Pour Gmail, renseignez .env (voir .env.example).
+_email_host_user = (os.environ.get('EMAIL_HOST_USER') or '').strip()
+_email_host_password = (os.environ.get('EMAIL_HOST_PASSWORD') or '').strip()
+if _email_host_user and _email_host_password:
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+    EMAIL_HOST = os.environ.get('EMAIL_HOST', 'smtp.gmail.com')
+    EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+    EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', '1') not in ('0', 'false', 'False')
+    EMAIL_HOST_USER = _email_host_user
+    EMAIL_HOST_PASSWORD = _email_host_password
+    DEFAULT_FROM_EMAIL = os.environ.get(
+        'DEFAULT_FROM_EMAIL',
+        f'EspritHub <{_email_host_user}>',
+    )
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+    DEFAULT_FROM_EMAIL = os.environ.get(
+        'DEFAULT_FROM_EMAIL',
+        'EspritHub <no-reply@esprithub.local>',
+    )
 
 MESSAGE_TAGS = {message_constants.ERROR: 'error'}
 
@@ -235,6 +253,11 @@ GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
 # Groq — LLM texte 100% gratuit (sans carte bancaire), fallback si Gemini en 429
 # https://console.groq.com/keys
 GROQ_API_KEY = os.environ.get('GROQ_API_KEY', '')
+
+# OpenRouter — assistant applicatif (modèles :free / openrouter/free)
+# https://openrouter.ai/keys
+OPENROUTER_API_KEY = os.environ.get('OPENROUTER_API_KEY', '')
+OPENROUTER_MODEL = os.environ.get('OPENROUTER_MODEL', 'openrouter/free')
 
 # Hugging Face — Whisper (crédits Inference limités / souvent payants)
 # Désactivé par défaut. Pour forcer : USE_HF_WHISPER=1
@@ -247,6 +270,9 @@ USE_HF_WHISPER = os.environ.get('USE_HF_WHISPER', '0')
 ILLUSTRATION_MONTHLY_QUOTA = int(os.environ.get('ILLUSTRATION_MONTHLY_QUOTA', '30'))
 # Clé anonyme 0000000000 = gratuit. Compte gratuit optionnel : https://stablehorde.net/register
 AI_HORDE_API_KEY = os.environ.get('AI_HORDE_API_KEY', '0000000000')
+
+# Musique inspirée de la note — local offline toujours, HF MusicGen si HF_TOKEN
+MUSIC_MONTHLY_QUOTA = int(os.environ.get('MUSIC_MONTHLY_QUOTA', '20'))
 
 # AssemblyAI — diarisation (locuteurs) + sentiment fallback
 # https://www.assemblyai.com/dashboard/signup

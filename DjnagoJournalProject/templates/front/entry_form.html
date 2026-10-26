@@ -102,6 +102,18 @@
       {% include "partials/field.html" with field=form.entry_date %}
       {% include "partials/field.html" with field=form.categorie %}
       {% include "partials/field.html" with field=form.location icon="map-pin" %}
+      <div class="location-map-block" data-location-map data-input-id="{{ form.location.id_for_label }}">
+        <div class="location-map-toolbar">
+          <button type="button" class="btn btn-soft btn-sm" data-location-search>
+            <i data-lucide="map" aria-hidden="true"></i> Afficher sur la carte
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" data-location-geo aria-label="Ma position">
+            <i data-lucide="locate" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="location-map" id="entry-location-map" role="img" aria-label="Carte du lieu de l’entrée"></div>
+        <p class="muted small" data-location-status role="status">Saisissez un lieu puis cliquez « Afficher sur la carte ».</p>
+      </div>
       {% include "partials/field.html" with field=form.tags_input icon="tag" %}
     </section>
 

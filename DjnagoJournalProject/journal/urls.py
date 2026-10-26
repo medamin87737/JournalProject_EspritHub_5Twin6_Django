@@ -67,4 +67,8 @@ urlpatterns = [
     path('journal/<oid:pk>/illustration/style/', views.illustration_suggest_style, name='illustration_suggest_style'),
     path('journal/<oid:pk>/illustration/prompt/', views.illustration_build_prompt, name='illustration_build_prompt'),
     path('journal/<oid:pk>/illustration/generer/', views.illustration_generate, name='illustration_generate'),
+    path('journal/<oid:pk>/musique/generer/', views.musique_generate, name='musique_generate'),
+    path('musiques/<oid:pk>/media/', views.musique_media, name='musique_media'),
+    path('meteo/', views.weather_api, name='weather'),
+    path('assistant/', views.assistant_chat, name='assistant'),
 ]

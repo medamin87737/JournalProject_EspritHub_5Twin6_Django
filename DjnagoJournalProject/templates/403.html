@@ -3,12 +3,21 @@
 {% block content %}
 <section class="section">
   <div class="container error-page">
-    <span class="empty-icon"><i data-lucide="shield-alert" aria-hidden="true"></i></span>
-    <span class="eyebrow">Erreur 403</span>
-    <h1>Accès refusé</h1>
-    <p class="lead">Votre compte n’a pas l’autorisation d’ouvrir cette page. Si vous pensez qu’il s’agit d’une erreur, contactez un administrateur.</p>
+    <p class="error-code" aria-hidden="true">403</p>
+    <span class="empty-icon" aria-hidden="true"><i data-lucide="shield-alert"></i></span>
+    <span class="eyebrow">Accès refusé</span>
+    <h1>Vous n’avez pas l’autorisation</h1>
+    <p class="lead">Cette page est réservée à un autre rôle (par exemple administrateur). Connectez-vous avec le bon compte.</p>
     <div class="hero-actions">
-      {% if user.is_authenticated %}<a class="btn btn-primary" href="{% url 'journal:dashboard' %}">Retour à mon espace</a>{% else %}<a class="btn btn-primary" href="{% url 'login' %}">Se connecter</a>{% endif %}
+      {% if user.is_authenticated %}
+        {% if user.is_admin %}
+        <a class="btn btn-primary" href="{% url 'backoffice:dashboard' %}">Administration</a>
+        {% else %}
+        <a class="btn btn-primary" href="{% url 'journal:dashboard' %}">Mon espace</a>
+        {% endif %}
+      {% else %}
+      <a class="btn btn-primary" href="{% url 'login' %}">Se connecter</a>
+      {% endif %}
       <a class="btn" href="{% url 'home' %}">Accueil</a>
     </div>
   </div>

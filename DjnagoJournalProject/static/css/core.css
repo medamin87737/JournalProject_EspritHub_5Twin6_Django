@@ -257,6 +257,8 @@ a.chip:hover { background: var(--pink-100); color: #6E1548; }
 }
 .avatar-sm { width: 32px; height: 32px; font-size: var(--fs-xs); }
 .avatar-lg { width: 64px; height: 64px; font-size: var(--fs-xl); }
+.avatar-xl { width: 96px; height: 96px; font-size: var(--fs-2xl, 1.75rem); }
+.avatar-img { object-fit: cover; padding: 0; background: var(--sand-200, #e8e4dc); }
 .avatar-pink { background: var(--pink); color: var(--cobalt-900); }
 
 /* ========== Brand ========== */

@@ -1,9 +1,13 @@
 {% extends "base.html" %}
 {% load static %}
-{% block styles %}<link rel="stylesheet" href="{% static 'css/public.css' %}?v=3">{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{% static 'css/public.css' %}?v=7">
+<link rel="stylesheet" href="{% static 'css/a11y.css' %}?v=7">
+{% endblock %}
 {% block body_class %}public{% endblock %}
 {% block body %}
-<header class="site-header">
+{% include "partials/a11y_panel.html" %}
+<header class="site-header" role="banner">
   <div class="container site-header-inner">
     {% include "partials/brand.html" with href="/" %}
     <nav class="site-nav" id="site-nav" aria-label="Navigation principale">
@@ -23,15 +27,18 @@
         {% endif %}
       </div>
     </nav>
-    <button class="btn btn-icon btn-ghost site-menu-toggle" type="button" data-toggle="site-nav" aria-controls="site-nav" aria-expanded="false" aria-label="Ouvrir le menu">
-      <i data-lucide="menu" aria-hidden="true"></i>
-    </button>
+    <div class="site-header-tools">
+      {% include "partials/a11y_trigger.html" %}
+      <button class="btn btn-icon btn-ghost site-menu-toggle" type="button" data-toggle="site-nav" aria-controls="site-nav" aria-expanded="false" aria-label="Ouvrir le menu">
+        <i data-lucide="menu" aria-hidden="true"></i>
+      </button>
+    </div>
   </div>
 </header>
-<main id="main">
+<main id="main" tabindex="-1">
   {% block content %}{% endblock %}
 </main>
-<footer class="site-footer">
+<footer class="site-footer" role="contentinfo">
   <div class="container site-footer-inner">
     <div class="site-footer-brand">
       {% include "partials/brand.html" with href="/" %}

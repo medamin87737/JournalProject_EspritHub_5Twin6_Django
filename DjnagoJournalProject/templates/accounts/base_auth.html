@@ -1,20 +1,26 @@
 {% extends "base.html" %}
 {% load static %}
-{% block styles %}<link rel="stylesheet" href="{% static 'css/auth.css' %}?v=2">{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{% static 'css/auth.css' %}?v=5">
+<link rel="stylesheet" href="{% static 'css/a11y.css' %}?v=7">
+{% endblock %}
 {% block body_class %}auth{% endblock %}
 {% block body %}
+{% include "partials/a11y_panel.html" %}
 <div class="auth-shell">
   <aside class="auth-visual" aria-hidden="true">
-    <div class="auth-visual-bg" aria-hidden="true"></div>
+    <video class="auth-visual-bg" autoplay muted loop playsinline preload="metadata" poster="{{ STOCK.writing }}">
+      <source src="{{ STOCK.hero_video }}" type="video/mp4">
+    </video>
     <div class="auth-visual-content">
       {% include "partials/brand.html" with href="/" %}
       <div class="auth-visual-copy">
         <span class="eyebrow eyebrow-pink">{% block visual_eyebrow %}Journal personnel privé{% endblock %}</span>
         <p class="auth-quote">{% block visual_quote %}Écrire, c’est déposer une trace de soi dans le temps.{% endblock %}</p>
         <ul class="auth-points">
-          <li><i data-lucide="lock-keyhole"></i>Vos entrées ne sont visibles que par vous</li>
-          <li><i data-lucide="mic"></i>Texte, voix et photos au même endroit</li>
-          <li><i data-lucide="download"></i>Exportez vos données quand vous voulez</li>
+          <li><i data-lucide="lock-keyhole" aria-hidden="true"></i>Vos entrées ne sont visibles que par vous</li>
+          <li><i data-lucide="mic" aria-hidden="true"></i>Texte, voix et photos au même endroit</li>
+          <li><i data-lucide="download" aria-hidden="true"></i>Exportez vos données quand vous voulez</li>
         </ul>
       </div>
     </div>
@@ -22,7 +28,10 @@
   <main class="auth-main" id="main">
     <div class="auth-top">
       <div class="auth-mobile-brand">{% include "partials/brand.html" with href="/" %}</div>
-      <a class="btn btn-ghost btn-sm" href="{% url 'home' %}"><i data-lucide="arrow-left" aria-hidden="true"></i>Retour à l’accueil</a>
+      <div class="auth-top-actions">
+        {% include "partials/a11y_trigger.html" %}
+        <a class="btn btn-ghost btn-sm" href="{% url 'home' %}"><i data-lucide="arrow-left" aria-hidden="true"></i>Retour à l’accueil</a>
+      </div>
     </div>
     <div class="auth-panel">
       {% include "partials/messages.html" %}

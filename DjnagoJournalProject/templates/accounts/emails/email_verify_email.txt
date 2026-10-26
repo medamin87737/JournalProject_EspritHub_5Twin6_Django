@@ -1,0 +1,12 @@
+EspritHub Journal — Vérification de l’adresse e-mail
+
+Bonjour {{ user.first_name|default:user.get_username }},
+
+Confirmez votre adresse e-mail pour sécuriser votre compte.
+Ouvrez ce lien (valide 48 heures) :
+
+{{ verify_url }}
+
+Si vous n’avez pas créé de compte, ignorez ce message.
+
+— L’équipe EspritHub

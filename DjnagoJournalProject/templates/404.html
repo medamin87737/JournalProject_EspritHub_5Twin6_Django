@@ -3,13 +3,22 @@
 {% block content %}
 <section class="section">
   <div class="container error-page">
-    <span class="empty-icon"><i data-lucide="map-pin-off" aria-hidden="true"></i></span>
-    <span class="eyebrow">Erreur 404</span>
-    <h1>Page introuvable</h1>
-    <p class="lead">Cette page n’existe pas ou n’est plus disponible.</p>
+    <p class="error-code" aria-hidden="true">404</p>
+    <span class="empty-icon" aria-hidden="true"><i data-lucide="map-pin-off"></i></span>
+    <span class="eyebrow">Page introuvable</span>
+    <h1>Oups, cette page n’existe pas</h1>
+    <p class="lead">Le lien est peut‑être ancien, ou l’adresse contient une faute de frappe.</p>
     <div class="hero-actions">
-      {% if user.is_authenticated %}<a class="btn btn-primary" href="{% url 'journal:dashboard' %}">Retour à mon espace</a>{% endif %}
-      <a class="btn" href="{% url 'home' %}">Accueil</a>
+      {% if user.is_authenticated %}
+        {% if user.is_admin %}
+        <a class="btn btn-primary" href="{% url 'backoffice:dashboard' %}">Administration</a>
+        {% else %}
+        <a class="btn btn-primary" href="{% url 'journal:dashboard' %}">Mon espace</a>
+        {% endif %}
+      {% else %}
+      <a class="btn btn-primary" href="{% url 'login' %}">Se connecter</a>
+      {% endif %}
+      <a class="btn" href="{% url 'home' %}">Accueil EspritHub</a>
     </div>
   </div>
 </section>
