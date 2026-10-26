@@ -50,8 +50,10 @@ from .models import (
     VisageDetecte,
 )
 from . import music_ai
+from . import pdf_service
 from . import photo_service
 from . import resume_service
+from .safety_service import SafetyService
 from .voice_jobs import start_for_entry
 
 MOOD_ORDER = [choice.value for choice in EntreeJournal.Mood]
@@ -1516,6 +1518,13 @@ def resume_list(request):
     page_obj = Paginator(qs, 12).get_page(request.GET.get('page'))
     chart = resume_service.mood_chart_series(request.user, days=30)
     chart_max = max((p['score'] or 0) for p in chart) or 100
+    trends = resume_service.calculate_mood_trends(request.user, days=30)
+    correlations = resume_service.calculate_mood_correlations(request.user)
+    safety_alert = SafetyService.check_user_safety(request.user)
+    SafetyService.check_inactivity_and_notify(request.user)
+    available_entries = (
+        EntreeJournal.objects.filter(author=request.user).order_by('-entry_date', '-created_at')
+    )
     return render(
         request,
         'front/resume_list.html',
@@ -1525,6 +1534,10 @@ def resume_list(request):
             'resume_types': Resume.Type.choices,
             'mood_chart': chart,
             'mood_chart_max': chart_max,
+            'trends': trends,
+            'correlations': correlations,
+            'safety_alert': safety_alert,
+            'available_entries': available_entries,
         },
     )
 
@@ -1581,8 +1594,19 @@ def resume_generate(request):
             ref = date.fromisoformat(ref_raw)
         except ValueError:
             ref = None
+    start, end = resume_service.period_bounds(resume_type, ref)
+    if not resume_service.entries_for_period(request.user, start, end).exists():
+        if resume_type == Resume.Type.JOUR and ref:
+            msg = f"Vous n'avez écrit aucune note le {ref.strftime('%d/%m/%Y')}."
+        else:
+            msg = "Aucune note trouvée sur cette période. Choisissez une date où vous avez écrit."
+        messages.warning(request, msg)
+        return redirect('journal:resume_list')
     try:
-        resume = resume_service.generate_resume(request.user, resume_type, ref=ref, notify=True)
+        ton = (request.POST.get('ton') or 'neutre').strip()
+        resume = resume_service.generate_resume(
+            request.user, resume_type, ref=ref, ton=ton, notify=True
+        )
         messages.success(request, f'Résumé {resume.get_type_display().lower()} prêt.')
         return redirect(resume)
     except Exception as exc:
@@ -1596,7 +1620,7 @@ def resume_regenerate(request, pk):
     resume = get_object_or_404(Resume, pk=pk, author=request.user)
     try:
         resume = resume_service.regenerate_resume(resume, notify=True)
-        messages.success(request, 'Résumé régénéré (version locale).')
+        messages.success(request, 'Résumé régénéré.')
         return redirect(resume)
     except Exception as exc:
         messages.error(request, f'Régénération impossible : {exc}')
@@ -1610,6 +1634,39 @@ def resume_delete(request, pk):
     resume.delete()
     messages.success(request, 'Résumé supprimé.')
     return redirect('journal:resume_list')
+
+
+@member_required
+def resume_pdf(request, pk):
+    """Axe 6 — PDF Livre Souvenir (Module 3 Ons)."""
+    resume = get_object_or_404(Resume, pk=pk, author=request.user)
+    pdf_buffer = pdf_service.generate_livre_souvenir_pdf(resume)
+    clean_label = resume.periode_label.replace('/', '-').replace(' ', '_')
+    filename = f'Livre_Souvenir_{clean_label}.pdf'
+    return FileResponse(
+        pdf_buffer, as_attachment=True, filename=filename, content_type='application/pdf'
+    )
+
+
+@member_required
+@require_POST
+def resume_translate(request, pk):
+    """Axe 6 — Traduction AR / EN du résumé (Module 3 Ons)."""
+    resume = get_object_or_404(Resume, pk=pk, author=request.user)
+    body = _json_body(request)
+    langue = (body.get('langue') or request.POST.get('langue') or 'ar').strip().lower()
+    if langue not in ['ar', 'en', 'fr']:
+        langue = 'ar'
+    if langue == 'fr':
+        return JsonResponse({'ok': True, 'traduction': resume.contenu, 'langue': 'fr'})
+    trads = resume.traductions or {}
+    if langue in trads and trads[langue]:
+        return JsonResponse({'ok': True, 'traduction': trads[langue], 'langue': langue})
+    traduction = journal_ai.traduire_texte(resume.contenu, target_lang=langue)
+    trads[langue] = traduction
+    resume.traductions = trads
+    resume.save(update_fields=['traductions'])
+    return JsonResponse({'ok': True, 'traduction': traduction, 'langue': langue})
 
 
 # --- Module 5 : Photos & personnes (sans IA / face_recognition) ---

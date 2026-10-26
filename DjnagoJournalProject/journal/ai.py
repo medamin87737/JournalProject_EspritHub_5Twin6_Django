@@ -276,4 +276,89 @@ def entrees_similaires(entry, *, limit=5):
     return [{'entry': e, 'score': round(s, 3)} for s, e in scored[:limit]]
 
 
+def traduire_texte(texte: str, target_lang: str = 'ar') -> str:
+    """Axe 6 — Traduit un texte en Arabe ('ar') ou Anglais ('en')."""
+    text = (texte or '').strip()
+    if not text:
+        return ''
+    lang_name = 'Arabe (en écriture arabe avec mise en page soignée)' if target_lang == 'ar' else 'Anglais'
+    if llm_configured():
+        try:
+            data = _generate_json(
+                f"""Traduis fidèlement ce résumé de journal personnel en {lang_name}.
+Conserve la structure en paragraphes ou puces.
+Texte source (français) :
+{text[:3000]}
+
+Réponds UNIQUEMENT en JSON : {{"traduction": "..."}}""",
+                temperature=0.3,
+            )
+            trad = (data.get('traduction') or '').strip()
+            if trad:
+                return trad
+        except Exception:
+            pass
+    return f"[Traduction en {lang_name} indisponible sans clé API GEMINI ou GROQ]"
+
+
+def generer_enrichissements_resume(
+    *,
+    entries_text: str,
+    resume_type: str,
+    ton: str = 'neutre',
+    previous_context: str = '',
+    dominant_mood: str = '',
+) -> dict:
+    """
+    Axes 4 & 5 — IA Récit Enrichi (Module 3 Ons) :
+    ton, mémoire longue, citation, mot totem, moments positifs, sujets récurrents.
+    """
+    ton_instructions = {
+        'poetique': "Adopte un ton poétique, délicat, attentif aux sensations, à la beauté des petits instants et aux lumières.",
+        'humoristique': "Adopte un ton humoristique, complice, bienveillant avec une touche d'auto-dérision sympathique.",
+        'lettre': "Rédige sous forme de lettre chaleureuse à soi-même (ex: 'Cher moi-même, cette période a été marquée par...').",
+        'neutre': "Adopte un ton élégant, fluide, réflexif et bienveillant, comme un récit de vie captivant.",
+    }
+    instruction_ton = ton_instructions.get(ton, ton_instructions['neutre'])
+
+    if llm_configured():
+        try:
+            prompt = f"""Tu es un biographe personnel bienveillant. Tu rédiges le {resume_type} d'une personne à partir de ses entrées de journal.
+
+INSTRUCTION DE STYLE (TON) : {instruction_ton}
+
+MÉMOIRE DU PASSÉ (Contexte des 7 jours précédents) :
+{previous_context or "Aucun contexte antérieur disponible pour l'instant."}
+Utilise cette mémoire pour assurer la continuité narrative si pertinent (ex: 'Comme la semaine passée...').
+
+ENTRÉES DE LA PÉRIODE À RÉSUMER :
+{entries_text[:3500]}
+
+Génère une réponse UNIQUEMENT en JSON valide suivant ce format strict :
+{{
+  "recit": "Le récit narratif rédigé selon le ton demandé (en 3 à 5 paragraphes riches et fluides)",
+  "citation_marquante": "La phrase textuelle la plus belle, marquante ou émouvante présente dans les entrées",
+  "mot_totem": "Un unique mot symbolique résumant cette période (ex: Résilience, Sérénité, Élan, Partage)",
+  "mot_justification": "Une phrase expliquant pourquoi ce mot reflète particulièrement cette période",
+  "moments_positifs": ["Moment positif 1", "Moment positif 2", "Moment positif 3"],
+  "sujets_recurrents": ["Sujet ou personne 1", "Sujet ou préoccupation 2"]
+}}"""
+            data = _generate_json(prompt, temperature=0.7)
+            if data and data.get('recit'):
+                return {
+                    'recit': str(data.get('recit')).strip(),
+                    'citation_marquante': str(data.get('citation_marquante') or '')[:280].strip().strip('"'),
+                    'mot_totem': str(data.get('mot_totem') or '')[:40].strip().capitalize(),
+                    'mot_justification': str(data.get('mot_justification') or '')[:250].strip(),
+                    'moments_positifs': [
+                        str(m).strip() for m in (data.get('moments_positifs') or []) if str(m).strip()
+                    ][:3],
+                    'sujets_recurrents': [
+                        str(s).strip() for s in (data.get('sujets_recurrents') or []) if str(s).strip()
+                    ][:4],
+                }
+        except Exception:
+            pass
+
+    return {}
 

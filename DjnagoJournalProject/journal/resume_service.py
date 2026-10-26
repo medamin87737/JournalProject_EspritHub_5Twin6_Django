@@ -16,6 +16,11 @@ from django.utils import timezone
 from .models import AnalyseEmotion, EntreeJournal, Resume
 from .services import NotificationService
 
+try:
+    import pandas as pd
+except Exception:  # Module 3 tendances optionnelles
+    pd = None  # type: ignore[assignment]
+
 # Poids d’humeur pour un score 0–100 (local, pas d’IA).
 MOOD_SCORE = {
     'rayonnant': 95,
@@ -177,11 +182,14 @@ def generate_resume(
     *,
     ref: date | None = None,
     resume: Resume | None = None,
+    ton: str = 'neutre',
     notify: bool = True,
 ) -> Resume:
     """
-    Crée ou régénère un résumé + analyse (local, synchrone).
-    Si `resume` est fourni, régénère son contenu (sauf si on force seulement le type/période).
+    Crée ou régénère un résumé + analyse (avec IA Gemini / Groq ou repli local enrichi).
+    Intègre :
+    - Axe 4 : Choix du ton, mémoire glissante des 7 derniers jours, citation marquante
+    - Axe 5 : Mot totem du mois, moments de gratitude, sujets récurrents, comparatif
     """
     if resume_type not in dict(Resume.Type.choices):
         resume_type = Resume.Type.JOUR
@@ -189,6 +197,7 @@ def generate_resume(
     if resume is not None:
         start, end = resume.periode_debut, resume.periode_fin
         resume_type = resume.type
+        ton = getattr(resume, 'ton', ton) or 'neutre'
         target = resume
     else:
         start, end = period_bounds(resume_type, ref)
@@ -197,24 +206,99 @@ def generate_resume(
             type=resume_type,
             periode_debut=start,
             periode_fin=end,
+            ton=ton,
             statut=Resume.Statut.EN_COURS,
             source='local',
         )
 
     target.statut = Resume.Statut.EN_COURS
     target.erreur = ''
+    target.ton = ton
     target.save()
 
     try:
         qs = entries_for_period(user, start, end)
-        contenu = build_resume_contenu(qs, resume_type, start, end)
-        payload = analyze_emotions_from_entries(list(qs))
+        entries_list = list(qs)
+        payload = analyze_emotions_from_entries(entries_list)
 
-        target.contenu = contenu
+        # 1. Mémoire longue : rechercher le résumé précédent
+        prev_resume = (
+            Resume.objects.filter(author=user, periode_fin__lt=start)
+            .order_by('-periode_fin')
+            .first()
+        )
+        previous_context = ''
+        if prev_resume and prev_resume.contenu:
+            first_lines = [l for l in prev_resume.contenu.split('\n') if l and not l.startswith('—')][:4]
+            previous_context = ' '.join(first_lines)[:350]
+
+        # 2. Préparation du texte des entrées pour l'IA
+        entries_text = '\n\n'.join([
+            f"[{e.entry_date.strftime('%d/%m/%Y')}] {e.title} (Humeur: {e.get_mood_display()}) :\n{e.content}"
+            for e in entries_list
+        ])
+
+        # 3. Appel de l'IA (Gemini / Groq) si configurée
+        enriched = journal_ai.generer_enrichissements_resume(
+            entries_text=entries_text,
+            resume_type=target.get_type_display(),
+            ton=ton,
+            previous_context=previous_context,
+            dominant_mood=payload.get('emotion_principale', ''),
+        )
+
+        # 4. Comparatif temporel
+        comparatif = calculate_period_comparison(user, start, end)
+
+        if enriched and enriched.get('recit'):
+            target.contenu = enriched['recit']
+            target.citation_marquante = enriched.get('citation_marquante') or ''
+            target.mot_totem = enriched.get('mot_totem') or ''
+            target.mot_justification = enriched.get('mot_justification') or ''
+            target.moments_positifs = enriched.get('moments_positifs') or []
+            target.sujets_recurrents = enriched.get('sujets_recurrents') or []
+            target.source = 'ia'
+        else:
+            # Mode local enrichi sans clé API
+            contenu_local = build_resume_contenu(qs, resume_type, start, end)
+            target.contenu = contenu_local
+            target.source = 'local'
+
+            # Extraction locale de citation marquante
+            citation = ''
+            for e in entries_list:
+                for line in (e.content or '').split('.'):
+                    if any(w in line.lower() for w in ['incroyable', 'magnifique', 'heureux', 'chance', 'paix', 'important', 'promu']):
+                        citation = line.strip().strip('"').strip('«').strip('»')
+                        break
+                if citation:
+                    break
+            target.citation_marquante = citation[:250]
+
+            # Mot totem local
+            top_mood = payload.get('emotion_principale') or 'calme'
+            totem_tuple = MOTS_TOTEM.get(top_mood, ('Équilibre', 'Une période marquée par la nuance et le calme.'))
+            target.mot_totem = totem_tuple[0]
+            target.mot_justification = totem_tuple[1]
+
+            # Moments positifs locaux (les entrées les plus positives)
+            pos_entries = [e for e in entries_list if e.mood in ['rayonnant', 'heureux', 'paisible']]
+            target.moments_positifs = [
+                f"{e.title} ({e.entry_date.strftime('%d/%m')}) — {e.content[:100]}…"
+                for e in pos_entries[:3]
+            ]
+
+            # Sujets récurrents locaux (tags fréquents)
+            tags_list = []
+            for e in entries_list:
+                tags_list.extend([t.strip().lower() for t in (e.tags_legacy or '').split(',') if t.strip()])
+            common_tags = [t for t, count in Counter(tags_list).most_common(3)]
+            target.sujets_recurrents = common_tags
+
+        target.comparatif = comparatif
         target.nb_entrees = qs.count()
         target.modifie_manuellement = False
         target.statut = Resume.Statut.TERMINE
-        target.source = 'local'
         target.erreur = ''
         target.save()
 
@@ -278,3 +362,226 @@ def mood_chart_series(user, *, days: int = 30) -> list[dict]:
         )
         cursor += timedelta(days=1)
     return series
+
+
+def calculate_mood_trends(user, *, days: int = 30) -> dict:
+    """
+    Axe 1 — Détection de tendances d'humeur :
+    Calcule la moyenne glissante sur 7 et 30 jours avec pandas,
+    et génère une phrase de tendance en langage clair.
+    """
+    empty = {
+        'has_data': False,
+        'summary': "Pas encore assez de données d'humeur pour calculer une tendance.",
+        'direction': 'neutral',
+        'delta_7': 0.0,
+        'rolling_7_current': None,
+        'rolling_30_current': None,
+        'points': [],
+    }
+    if pd is None:
+        empty['summary'] = "Installez pandas pour activer les tendances d'humeur (pip install pandas)."
+        return empty
+    today = timezone.localdate()
+    start = today - timedelta(days=max(days - 1, 0))
+    entries = (
+        EntreeJournal.objects.filter(author=user, entry_date__gte=start, entry_date__lte=today)
+        .exclude(mood='')
+        .order_by('entry_date')
+    )
+    if not entries.exists():
+        return empty
+
+    date_range = [start + timedelta(days=i) for i in range((today - start).days + 1)]
+    df = pd.DataFrame({'date': date_range})
+
+    by_day: dict[date, list[float]] = {}
+    for e in entries:
+        by_day.setdefault(e.entry_date, []).append(MOOD_SCORE.get(e.mood, 50))
+
+    df['score'] = df['date'].map(lambda d: sum(by_day[d]) / len(by_day[d]) if d in by_day else None)
+
+    # Moyennes glissantes avec pandas (interpolation pour lissage temporel)
+    df_filled = df.set_index('date')['score'].interpolate(method='linear', limit_direction='both')
+    rolling_7 = df_filled.rolling(window=7, min_periods=1).mean().round(1)
+    rolling_30 = df_filled.rolling(window=30, min_periods=1).mean().round(1)
+
+    r7_now = float(rolling_7.iloc[-1]) if not rolling_7.empty and not pd.isna(rolling_7.iloc[-1]) else 50.0
+    r7_prev = float(rolling_7.iloc[-7]) if len(rolling_7) >= 7 and not pd.isna(rolling_7.iloc[-7]) else float(rolling_7.iloc[0])
+    r30_now = float(rolling_30.iloc[-1]) if not rolling_30.empty and not pd.isna(rolling_30.iloc[-1]) else 50.0
+    delta_7 = round(r7_now - r7_prev, 1)
+
+    if delta_7 >= 4.0:
+        direction = 'up'
+        summary = f"Votre humeur est en nette hausse sur les 7 derniers jours (+{delta_7} pts, moyenne récente : {r7_now:.0f}/100)."
+    elif delta_7 <= -4.0:
+        direction = 'down'
+        summary = f"Votre humeur montre une baisse récente ({delta_7} pts sur 7 jours, moyenne récente : {r7_now:.0f}/100). Prenez soin de vous."
+    else:
+        direction = 'stable'
+        summary = f"Votre humeur est stable sur les 7 derniers jours (moyenne de {r7_now:.0f}/100, tendance équilibrée)."
+
+    points = []
+    for d, s in rolling_7.items():
+        points.append({
+            'date': d.isoformat(),
+            'label': d.strftime('%d/%m'),
+            'score_smooth': float(s) if not pd.isna(s) else None,
+        })
+
+    return {
+        'has_data': True,
+        'summary': summary,
+        'direction': direction,
+        'delta_7': delta_7,
+        'rolling_7_current': r7_now,
+        'rolling_30_current': r30_now,
+        'points': points,
+    }
+
+
+def calculate_mood_correlations(user) -> dict:
+    """
+    Axe 1 — Corrélation humeur / contexte :
+    Croise l'humeur avec le lieu, la catégorie et les tags avec pandas.
+    """
+    empty = {
+        'has_enough_data': False,
+        'insights': [
+            "Ajoutez encore quelques entrées avec des humeurs et des tags pour débloquer les corrélations contextuelles."
+        ],
+        'by_category': [],
+        'by_location': [],
+        'by_tag': [],
+    }
+    if pd is None:
+        empty['insights'] = ["Installez pandas pour activer les corrélations (pip install pandas)."]
+        return empty
+    entries = EntreeJournal.objects.filter(author=user).exclude(mood='')
+    if entries.count() < 3:
+        return empty
+
+    records = []
+    for e in entries:
+        score = MOOD_SCORE.get(e.mood, 50)
+        tags = [t.strip().lower() for t in (e.tags_legacy or '').split(',') if t.strip()]
+        tags.extend([t.name.lower() for t in e.tags.all()])
+        unique_tags = list(set(tags))
+        records.append({
+            'score': score,
+            'categorie': e.get_categorie_display() if e.categorie else 'Autre',
+            'location': (e.location or '').strip(),
+            'tags': unique_tags,
+        })
+
+    df = pd.DataFrame(records)
+    global_avg = round(float(df['score'].mean()), 1)
+    insights = []
+
+    # 1. Catégories
+    cat_stats = df.groupby('categorie')['score'].agg(['mean', 'count']).reset_index()
+    cat_stats = cat_stats.sort_values(by='mean', ascending=False)
+    by_category = []
+    for _, row in cat_stats.iterrows():
+        by_category.append({
+            'name': row['categorie'],
+            'avg_score': round(float(row['mean']), 1),
+            'count': int(row['count']),
+        })
+    best_cat = cat_stats.iloc[0]
+    if len(cat_stats) > 1 and best_cat['count'] >= 1:
+        insights.append(
+            f"Vous êtes particulièrement positif(ve) dans la catégorie « {best_cat['categorie']} » (score moyen : {best_cat['mean']:.0f}/100 contre {global_avg:.0f} au global)."
+        )
+
+    # 2. Lieux
+    df_loc = df[df['location'] != '']
+    by_location = []
+    if not df_loc.empty:
+        loc_stats = df_loc.groupby('location')['score'].agg(['mean', 'count']).reset_index()
+        loc_stats = loc_stats.sort_values(by='mean', ascending=False)
+        for _, row in loc_stats.iterrows():
+            by_location.append({
+                'name': row['location'],
+                'avg_score': round(float(row['mean']), 1),
+                'count': int(row['count']),
+            })
+        best_loc = loc_stats.iloc[0]
+        insights.append(
+            f"Le lieu « {best_loc['location']} » est associé à votre plus haut niveau de bien-être ({best_loc['mean']:.0f}/100)."
+        )
+
+    # 3. Tags
+    df_tags = df.explode('tags')
+    df_tags = df_tags[df_tags['tags'].notna() & (df_tags['tags'] != '')]
+    by_tag = []
+    if not df_tags.empty:
+        tag_stats = df_tags.groupby('tags')['score'].agg(['mean', 'count']).reset_index()
+        tag_stats = tag_stats.sort_values(by='mean', ascending=False)
+        for _, row in tag_stats.iterrows():
+            by_tag.append({
+                'name': row['tags'],
+                'avg_score': round(float(row['mean']), 1),
+                'count': int(row['count']),
+            })
+        best_tag = tag_stats.iloc[0]
+        insights.append(
+            f"Les moments où vous parlez de #{best_tag['tags']} affichent un score de bien-être moyen de {best_tag['mean']:.0f}/100."
+        )
+
+    return {
+        'has_enough_data': True,
+        'global_avg': global_avg,
+        'insights': insights,
+        'by_category': by_category,
+        'by_location': by_location[:5],
+        'by_tag': by_tag[:8],
+    }
+
+from . import ai as journal_ai
+
+MOTS_TOTEM = {
+    'rayonnant': ('Épanouissement', 'Une période particulièrement rayonnante portée par une énergie positive et des réussites.'),
+    'heureux': ('Partage', 'Des moments chaleureux de joie et de convivialité avec vos proches.'),
+    'paisible': ('Sérénité', 'Une atmosphère calme et une clarté d\'esprit bienfaisante.'),
+    'calme': ('Ressourcement', 'Une période douce qui vous a permis de souffler et de reprendre des forces.'),
+    'difficile': ('Courage', 'Des journées exigeantes où vous avez fait preuve de persévérance face aux défis.'),
+}
+
+
+def calculate_period_comparison(user, start: date, end: date) -> dict:
+    """Axe 5 — Résumé comparatif : cette période vs la période précédente de même durée."""
+    duration = (end - start).days + 1
+    prev_end = start - timedelta(days=1)
+    prev_start = prev_end - timedelta(days=duration - 1)
+
+    curr_entries = EntreeJournal.objects.filter(author=user, entry_date__gte=start, entry_date__lte=end).exclude(mood='')
+    prev_entries = EntreeJournal.objects.filter(author=user, entry_date__gte=prev_start, entry_date__lte=prev_end).exclude(mood='')
+
+    if not prev_entries.exists() or not curr_entries.exists():
+        return {
+            'has_comparison': False,
+            'synthese': "Pas encore assez d'historique antérieur pour établir une comparaison chiffrée.",
+        }
+
+    curr_scores = [MOOD_SCORE.get(e.mood, 50) for e in curr_entries]
+    prev_scores = [MOOD_SCORE.get(e.mood, 50) for e in prev_entries]
+
+    curr_avg = round(sum(curr_scores) / len(curr_scores), 1)
+    prev_avg = round(sum(prev_scores) / len(prev_scores), 1)
+    delta = round(curr_avg - prev_avg, 1)
+
+    if delta >= 4:
+        synthese = f"Nette progression émotionnelle par rapport à la période précédente (+{delta} pts d'humeur : {curr_avg:.0f} vs {prev_avg:.0f}/100). Une belle dynamique s'installe."
+    elif delta <= -4:
+        synthese = f"Période plus chargée émotionnellement que la précédente ({delta} pts d'humeur : {curr_avg:.0f} vs {prev_avg:.0f}/100). Prenez le temps de vous écouter."
+    else:
+        synthese = f"Une remarquable régularité d'humeur d'une période à l'autre (moyenne équilibrée de {curr_avg:.0f} vs {prev_avg:.0f}/100)."
+
+    return {
+        'has_comparison': True,
+        'current_avg': curr_avg,
+        'previous_avg': prev_avg,
+        'delta': delta,
+        'synthese': synthese,
+    }
