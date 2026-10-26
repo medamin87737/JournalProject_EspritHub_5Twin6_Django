@@ -422,13 +422,28 @@ class AnalyseEmotion(models.Model):
 
 
 class Personne(models.Model):
-    """Personne identifiable dans les photos (Module 5) — saisie manuelle sans IA."""
+    """Personne identifiable dans les photos / notes vocales (Module 5)."""
 
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='personnes', verbose_name='auteur'
     )
     nom = models.CharField('nom', max_length=120)
     notes = models.TextField('notes', blank=True)
+    photo = models.FileField(
+        'photo',
+        upload_to='personnes/%Y/%m/',
+        blank=True,
+        validators=[FileExtensionValidator(PHOTO_EXTENSIONS)],
+    )
+    compte = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='profils_personne',
+        verbose_name='compte lié',
+    )
+    encoding_ref = models.JSONField('encodage de référence', default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
