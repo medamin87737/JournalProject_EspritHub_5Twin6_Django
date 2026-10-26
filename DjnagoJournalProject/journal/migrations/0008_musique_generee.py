@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('journal', '0007_personne_photo_compte'),
+        ('journal', '0007_resume_citation_marquante_resume_comparatif_and_more'),
     ]
 
     operations = [
