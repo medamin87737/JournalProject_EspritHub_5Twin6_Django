@@ -10,12 +10,16 @@ from calendar import monthrange
 from collections import Counter
 from datetime import date, timedelta
 
-import pandas as pd
 from django.db.models import QuerySet
 from django.utils import timezone
 
 from .models import AnalyseEmotion, EntreeJournal, Resume
 from .services import NotificationService
+
+try:
+    import pandas as pd
+except Exception:  # tendances Module 3 optionnelles
+    pd = None  # type: ignore[assignment]
 
 # Poids d’humeur pour un score 0–100 (local, pas d’IA).
 MOOD_SCORE = {
@@ -366,6 +370,18 @@ def calculate_mood_trends(user, *, days: int = 30) -> dict:
     Calcule la moyenne glissante sur 7 et 30 jours avec pandas,
     et génère une phrase de tendance en langage clair.
     """
+    empty = {
+        'has_data': False,
+        'summary': "Pas encore assez de données d'humeur pour calculer une tendance.",
+        'direction': 'neutral',
+        'delta_7': 0.0,
+        'rolling_7_current': None,
+        'rolling_30_current': None,
+        'points': [],
+    }
+    if pd is None:
+        empty['summary'] = "Installez pandas pour activer les tendances d'humeur (pip install pandas)."
+        return empty
     today = timezone.localdate()
     start = today - timedelta(days=max(days - 1, 0))
     entries = (
@@ -374,15 +390,7 @@ def calculate_mood_trends(user, *, days: int = 30) -> dict:
         .order_by('entry_date')
     )
     if not entries.exists():
-        return {
-            'has_data': False,
-            'summary': "Pas encore assez de données d'humeur pour calculer une tendance.",
-            'direction': 'neutral',
-            'delta_7': 0.0,
-            'rolling_7_current': None,
-            'rolling_30_current': None,
-            'points': [],
-        }
+        return empty
 
     date_range = [start + timedelta(days=i) for i in range((today - start).days + 1)]
     df = pd.DataFrame({'date': date_range})
@@ -437,15 +445,21 @@ def calculate_mood_correlations(user) -> dict:
     Axe 1 — Corrélation humeur / contexte :
     Croise l'humeur avec le lieu, la catégorie et les tags avec pandas.
     """
+    empty = {
+        'has_enough_data': False,
+        'insights': [
+            "Ajoutez encore quelques entrées avec des humeurs et des tags pour débloquer les corrélations contextuelles."
+        ],
+        'by_category': [],
+        'by_location': [],
+        'by_tag': [],
+    }
+    if pd is None:
+        empty['insights'] = ["Installez pandas pour activer les corrélations (pip install pandas)."]
+        return empty
     entries = EntreeJournal.objects.filter(author=user).exclude(mood='')
     if entries.count() < 3:
-        return {
-            'has_enough_data': False,
-            'insights': ["Ajoutez encore quelques entrées avec des humeurs et des tags pour débloquer les corrélations contextuelles."],
-            'by_category': [],
-            'by_location': [],
-            'by_tag': [],
-        }
+        return empty
 
     records = []
     for e in entries:

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static ui %}
 {% block styles %}
-<link rel="stylesheet" href="{% static 'css/front.css' %}?v=33">
+<link rel="stylesheet" href="{% static 'css/front.css' %}?v=34">
 <link rel="stylesheet" href="{% static 'css/a11y.css' %}?v=7">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
@@ -27,10 +27,18 @@
         <a class="app-link {% active 'journal:entry_list' 'journal:entry_detail' 'journal:entry_create' 'journal:entry_update' 'journal:entry_delete' 'journal:calendar' 'journal:year_ago' %}" href="{% url 'journal:entry_list' %}"><i data-lucide="book-heart" aria-hidden="true"></i><span>Journal</span>{% if nav_counts.entries %}<span class="app-link-count">{{ nav_counts.entries }}</span>{% endif %}</a>
         <a class="app-link {% active 'journal:memories' %}" href="{% url 'journal:memories' %}"><i data-lucide="images" aria-hidden="true"></i><span>Souvenirs</span></a>
         <a class="app-link {% active 'journal:photo_hub' 'journal:photo_detail' 'journal:personne_list' 'journal:personne_detail' 'journal:album_list' 'journal:album_detail' %}" href="{% url 'journal:photo_hub' %}"><i data-lucide="users-round" aria-hidden="true"></i><span>Personnes</span></a>
-        <a class="app-link app-link-more {% active 'journal:illustrations' %}" href="{% url 'journal:illustrations' %}"><i data-lucide="palette" aria-hidden="true"></i><span>Illustrations</span></a>
-        <a class="app-link app-link-more {% active 'journal:resume_list' 'journal:resume_detail' 'journal:resume_edit' %}" href="{% url 'journal:resume_list' %}"><i data-lucide="scroll-text" aria-hidden="true"></i><span>Résumés</span></a>
-        <a class="app-link app-link-more {% active 'journal:insights' %}" href="{% url 'journal:insights' %}"><i data-lucide="chart-column" aria-hidden="true"></i><span>Bilan</span></a>
         <a class="app-link {% active 'journal:reminders' 'journal:reminder_update' %}" href="{% url 'journal:reminders' %}"><i data-lucide="alarm-clock" aria-hidden="true"></i><span>Rappels</span>{% if nav_counts.reminders %}<span class="app-link-count is-accent">{{ nav_counts.reminders }}</span>{% endif %}</a>
+        <div class="app-more" data-dropdown>
+          <button class="app-link app-more-trigger {% active 'journal:illustrations' 'journal:resume_list' 'journal:resume_detail' 'journal:resume_edit' 'journal:insights' %}" type="button" data-toggle="nav-more-menu" aria-controls="nav-more-menu" aria-expanded="false">
+            <i data-lucide="ellipsis" aria-hidden="true"></i><span>Plus</span>
+            <i data-lucide="chevron-down" class="app-more-chevron" aria-hidden="true"></i>
+          </button>
+          <div class="app-dropdown app-more-menu" id="nav-more-menu">
+            <a class="app-dropdown-link {% active 'journal:illustrations' %}" href="{% url 'journal:illustrations' %}"><i data-lucide="palette" aria-hidden="true"></i>Illustrations</a>
+            <a class="app-dropdown-link {% active 'journal:resume_list' 'journal:resume_detail' 'journal:resume_edit' %}" href="{% url 'journal:resume_list' %}"><i data-lucide="scroll-text" aria-hidden="true"></i>Résumés</a>
+            <a class="app-dropdown-link {% active 'journal:insights' %}" href="{% url 'journal:insights' %}"><i data-lucide="chart-column" aria-hidden="true"></i>Bilan</a>
+          </div>
+        </div>
       </nav>
 
       <div class="app-navbar-actions">
