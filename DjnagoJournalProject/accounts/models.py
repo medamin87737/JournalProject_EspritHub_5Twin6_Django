@@ -24,6 +24,11 @@ class User(AbstractUser):
     email_verified = models.BooleanField('e-mail vérifié', default=False)
     totp_secret = models.CharField('secret 2FA', max_length=64, blank=True, default='')
     totp_enabled = models.BooleanField('2FA activée', default=False)
+    consentement_reconnaissance_faciale = models.BooleanField(
+        'consentement reconnaissance faciale',
+        default=False,
+        help_text='Requis pour détecter et encoder les visages (RGPD).',
+    )
 
     class Meta:
         verbose_name = 'utilisateur'

@@ -9,7 +9,7 @@
 
 <header class="page-head">
   <div>
-    <span class="eyebrow">{{ photo.get_statut_detection_display }} · {{ photo.source|default:"local" }}</span>
+    <span class="eyebrow">{{ photo.get_statut_detection_display }} · {% if photo.date_prise %}{{ photo.date_prise|date:"j F Y" }}{% else %}{{ photo.created_at|date:"j F Y" }}{% endif %}</span>
     <h1>{{ photo.titre|default:"Photo" }}</h1>
     <p class="muted">
       {% if photo.entree %}<a href="{{ photo.entree.get_absolute_url }}">Entrée liée</a> · {% endif %}
@@ -17,9 +17,12 @@
     </p>
   </div>
   <div class="page-head-actions">
-    <form method="post" action="{% url 'journal:photo_detect' photo.pk %}">
+    <form method="post" action="{% url 'journal:photo_detect' photo.pk %}" data-detect-form>
       {% csrf_token %}
-      <button type="submit" class="btn btn-soft"><i data-lucide="scan-face" aria-hidden="true"></i>Détecter les visages</button>
+      <button type="submit" class="btn btn-primary" {% if not face_consent %}disabled title="Activez le consentement"{% endif %}>
+        <span class="spinner" aria-hidden="true"></span>
+        <i data-lucide="scan-face" aria-hidden="true"></i>Détecter les visages
+      </button>
     </form>
     <form method="post" action="{% url 'journal:photo_delete' photo.pk %}" data-confirm="Retirer cette photo de l'index ?">
       {% csrf_token %}
@@ -28,33 +31,61 @@
   </div>
 </header>
 
+{% if not face_consent %}
+<p class="flash flash-warning" role="status">La détection est désactivée. <a href="{% url 'journal:photo_hub' %}">Activez le consentement</a> sur la page Photos.</p>
+{% endif %}
 {% if photo.erreur_detection %}
 <p class="flash flash-error" role="alert">{{ photo.erreur_detection }}</p>
 {% endif %}
 
-<div class="photo-detail-grid">
-  <figure class="photo-stage">
-    {% if photo.has_file %}
-    <img src="{% url 'journal:photo_media' photo.pk %}" alt="{{ photo.titre }}" id="photo-img">
-    {% for v in visages %}
-    <span class="face-box{% if v.personne %} is-named{% endif %}"
-          style="left:{{ v.x }}%;top:{{ v.y }}%;width:{{ v.largeur }}%;height:{{ v.hauteur }}%;"
-          title="{{ v.personne.nom|default:'Non identifié' }}">
-      {% if v.personne %}
-      <span class="face-label">{{ v.personne.nom }}</span>
+{% if photo.statut_detection == 'terminee' %}
+<div class="face-count-banner{% if visages_count %} is-ok{% else %} is-empty{% endif %}" role="status">
+  <span class="face-count-num">{{ visages_count }}</span>
+  <div>
+    <strong>
+      {% if visages_count == 0 %}Aucun visage détecté
+      {% elif visages_count == 1 %}1 visage détecté
+      {% else %}{{ visages_count }} visages détectés{% endif %}
+    </strong>
+    <p>
+      {% if visages_count %}
+        {{ visages_named }} reconnu{{ visages_named|pluralize }} · {{ visages_unnamed }} à nommer.
+        Les cadres numérotés sur la photo correspondent aux cartes ci-contre.
+      {% else %}
+        Relancez la détection ou cliquez la photo pour placer un cadre à la main.
       {% endif %}
-    </span>
-    {% endfor %}
-    {% else %}
-    <p class="muted">Fichier introuvable.</p>
-    {% endif %}
-    {% if visages %}<p class="muted small" style="margin-top:.5rem">{{ visages|length }} visage{{ visages|length|pluralize }} détecté{{ visages|length|pluralize }}</p>{% endif %}
-  </figure>
+    </p>
+  </div>
+</div>
+{% endif %}
+
+<div class="photo-detail-grid">
+  <div>
+    <div class="photo-frame" data-photo-stage>
+      {% if photo.has_file %}
+      <img src="{% url 'journal:photo_media' photo.pk %}" alt="{{ photo.titre }}" id="photo-img">
+      {% for v in visages %}
+      <a class="face-box{% if v.personne %} is-named{% endif %}{% if v.statut == 'valide' %} is-valid{% endif %}"
+         href="#face-{{ v.pk }}"
+         style="left:{{ v.x }}%;top:{{ v.y }}%;width:{{ v.largeur }}%;height:{{ v.hauteur }}%;"
+         title="Visage {{ forloop.counter }} — {{ v.personne.nom|default:'Non identifié' }}">
+        <span class="face-num">{{ forloop.counter }}</span>
+        <span class="face-tag{% if v.personne %} is-named{% endif %}{% if v.statut == 'valide' %} is-valid{% endif %}">
+          {% if v.personne %}{{ v.personne.nom }}{% else %}À nommer{% endif %}
+        </span>
+      </a>
+      {% endfor %}
+      {% else %}
+      <p class="muted" style="padding:1.5rem">Fichier introuvable.</p>
+      {% endif %}
+    </div>
+    <p class="muted small photo-stage-hint"><i data-lucide="mouse-pointer-click" aria-hidden="true"></i> Cliquez la photo pour placer un cadre manuel, puis validez à droite.</p>
+  </div>
 
   <div class="photo-side">
     <section class="card card-pad">
       <h2 class="card-title">Album &amp; titre</h2>
-      <form method="post" action="{% url 'journal:photo_update_meta' photo.pk %}">
+      <form method="post" action="{% url 'journal:photo_update_meta' photo.pk %}" class="meta-form">
         {% csrf_token %}
         {% include "partials/field.html" with field=album_form.titre %}
         {% include "partials/field.html" with field=album_form.album %}
@@ -62,52 +93,74 @@
       </form>
     </section>
 
-    <section class="card card-pad">
-      <h2 class="card-title">Visages</h2>
+    <section class="card card-pad faces-panel">
+      <div class="faces-panel-head">
+        <h2 class="card-title">Visages</h2>
+        {% if visages_count %}<span class="badge badge-ok">{{ visages_count }}</span>{% endif %}
+      </div>
+
       {% for v in visages %}
-      <div class="face-row">
-        <div>
-          {% if v.personne and v.personne.photo %}
-          <img class="face-row-avatar" src="{% url 'journal:personne_media' v.personne.pk %}" alt="{{ v.personne.nom }}" loading="lazy">
-          {% endif %}
-          <div>
+      <article id="face-{{ v.pk }}" class="face-card{% if v.statut == 'rejete' %} is-rejected{% endif %}{% if v.statut == 'valide' %} is-valid{% endif %}">
+        <header class="face-card-head">
+          <span class="face-num is-lg">{{ forloop.counter }}</span>
+          <div class="face-card-title">
             <strong>{% if v.personne %}{{ v.personne.nom }}{% else %}Non identifié{% endif %}</strong>
-            <small class="muted">{% if v.est_manuel %}manuel{% else %}OpenCV{% endif %} · {{ v.largeur|floatformat:0 }}×{{ v.hauteur|floatformat:0 }}%</small>
+            <span class="badge{% if v.statut == 'valide' %} badge-ok{% elif v.personne %} badge-ok{% elif v.statut == 'rejete' %}{% else %} badge-warn{% endif %}">{% if v.personne and v.statut == 'auto' %}Reconnu{% else %}{{ v.get_statut_display }}{% endif %}</span>
           </div>
-        </div>
-        <form method="post" action="{% url 'journal:visage_assign' v.pk %}" class="face-assign">
+          {% if v.personne and v.personne.photo %}
+          <img class="face-row-avatar" src="{% url 'journal:personne_media' v.personne.pk %}" alt="">
+          {% endif %}
+        </header>
+
+        <form method="post" action="{% url 'journal:visage_nommer' v.pk %}" class="face-card-form">
           {% csrf_token %}
-          <select name="personne" class="input select">
-            <option value="">— Non identifié —</option>
+          <label class="sr-only" for="nom-{{ v.pk }}">Nommer ce visage</label>
+          <input id="nom-{{ v.pk }}" class="input" name="nom" maxlength="120" placeholder="Ex. Maman, Sami…" value="{% if v.personne %}{{ v.personne.nom }}{% endif %}">
+          <button type="submit" class="btn btn-primary btn-sm">Nommer</button>
+        </form>
+
+        <form method="post" action="{% url 'journal:visage_assign' v.pk %}" class="face-card-form">
+          {% csrf_token %}
+          <label class="sr-only" for="sel-{{ v.pk }}">Personne existante</label>
+          <select id="sel-{{ v.pk }}" name="personne" class="input select">
+            <option value="">— Choisir une personne —</option>
             {% for p in personnes %}
-            <option value="{{ p.pk }}" {% if v.personne_id == p.pk %}selected{% endif %}>{{ p.nom }}</option>
+            <option value="{{ p.pk }}" {% if v.personne_id == p.pk %}selected{% endif %}>{{ p.nom }}{% if p.relation %} ({{ p.get_relation_display }}){% endif %}</option>
             {% endfor %}
           </select>
-          <button type="submit" class="btn btn-soft btn-sm">OK</button>
+          <button type="submit" class="btn btn-soft btn-sm">Lier</button>
         </form>
-        <form method="post" action="{% url 'journal:visage_delete' v.pk %}">
-          {% csrf_token %}
-          <button type="submit" class="btn btn-ghost btn-sm" aria-label="Supprimer ce visage"><i data-lucide="x" aria-hidden="true"></i></button>
-        </form>
-      </div>
+
+        <div class="face-card-actions">
+          {% if v.personne and v.statut != 'valide' %}
+          <form method="post" action="{% url 'journal:visage_valider' v.pk %}">{% csrf_token %}<button class="btn btn-soft btn-sm" type="submit">Valider</button></form>
+          {% endif %}
+          {% if v.statut != 'rejete' %}
+          <form method="post" action="{% url 'journal:visage_rejeter' v.pk %}">{% csrf_token %}<button class="btn btn-ghost btn-sm" type="submit">Rejeter</button></form>
+          {% endif %}
+          <form method="post" action="{% url 'journal:visage_delete' v.pk %}">{% csrf_token %}<button type="submit" class="btn btn-ghost btn-sm" aria-label="Supprimer">Retirer</button></form>
+        </div>
+      </article>
       {% empty %}
-      <p class="muted small">Aucun visage. Cliquez « Détecter » ou ajoutez manuellement.</p>
+      <p class="muted small">Aucun visage pour l’instant. Cliquez « Détecter les visages ».</p>
       {% endfor %}
 
-      <h3 class="card-title" style="margin-top:1rem">Ajouter un visage manuellement</h3>
-      <p class="muted small">Entrez les coordonnées en % de la taille de l'image (haut-gauche = 0,0).</p>
-      <form method="post" action="{% url 'journal:photo_add_face' photo.pk %}" class="face-add-form">
-        {% csrf_token %}
-        {% include "partials/field.html" with field=visage_form.personne %}
-        <div class="form-grid form-grid-4">
-          {% include "partials/field.html" with field=visage_form.x %}
-          {% include "partials/field.html" with field=visage_form.y %}
-          {% include "partials/field.html" with field=visage_form.largeur %}
-          {% include "partials/field.html" with field=visage_form.hauteur %}
-        </div>
-        <button type="submit" class="btn btn-primary btn-sm"><i data-lucide="user-plus" aria-hidden="true"></i>Ajouter</button>
-      </form>
-      <p class="help"><a href="{% url 'journal:personne_list' %}">Créer une personne</a> si la liste est vide.</p>
+      <details class="face-manual-details">
+        <summary class="btn btn-ghost btn-sm"><i data-lucide="user-plus" aria-hidden="true"></i> Ajouter un visage manuellement</summary>
+        <p class="muted small">Cliquez d’abord la photo, les % se remplissent seuls.</p>
+        <form method="post" action="{% url 'journal:photo_add_face' photo.pk %}" class="face-add-form" data-face-add>
+          {% csrf_token %}
+          {% include "partials/field.html" with field=visage_form.personne %}
+          <div class="form-grid form-grid-4">
+            {% include "partials/field.html" with field=visage_form.x %}
+            {% include "partials/field.html" with field=visage_form.y %}
+            {% include "partials/field.html" with field=visage_form.largeur %}
+            {% include "partials/field.html" with field=visage_form.hauteur %}
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Ajouter le cadre</button>
+        </form>
+        <p class="help"><a href="{% url 'journal:personne_list' %}">Créer une personne</a> si la liste est vide.</p>
+      </details>
     </section>
   </div>
 </div>

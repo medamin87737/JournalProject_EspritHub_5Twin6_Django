@@ -1,85 +1,99 @@
 {% extends "front/base.html" %}
-{% block title %}Photos & personnes{% endblock %}
+{% block title %}Photos{% endblock %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <span class="eyebrow">Module 5</span>
-    <h1>Photos &amp; personnes</h1>
-    <p class="muted">Index des photos, albums et tags manuels — détection IA non branchée (stub local).</p>
-  </div>
-  <div class="page-head-actions">
-    <a class="btn" href="{% url 'journal:personne_list' %}"><i data-lucide="user-round" aria-hidden="true"></i>Personnes</a>
-    <a class="btn" href="{% url 'journal:album_list' %}"><i data-lucide="folder-open" aria-hidden="true"></i>Albums</a>
-  </div>
-</header>
+<div class="gp-library">
+  {% include "partials/photos_nav.html" %}
 
-<section class="stat-row stat-row-4" aria-label="Compteurs">
-  <div class="stat-tile"><span class="stat-icon"><i data-lucide="image" aria-hidden="true"></i></span><div><strong>{{ photo_count }}</strong><span>photo{{ photo_count|pluralize }}</span></div></div>
-  <div class="stat-tile"><span class="stat-icon is-pink"><i data-lucide="users-round" aria-hidden="true"></i></span><div><strong>{{ personne_count }}</strong><span>personne{{ personne_count|pluralize }}</span></div></div>
-  <div class="stat-tile"><span class="stat-icon"><i data-lucide="folder-open" aria-hidden="true"></i></span><div><strong>{{ album_count }}</strong><span>album{{ album_count|pluralize }}</span></div></div>
-  <div class="stat-tile"><span class="stat-icon is-cherry"><i data-lucide="refresh-cw" aria-hidden="true"></i></span><div><strong>{{ synced }}</strong><span>sync entrée{{ synced|pluralize }}</span></div></div>
-</section>
-
-<section class="card card-pad" aria-labelledby="upload-title">
-  <h2 id="upload-title" class="card-title"><i data-lucide="upload" aria-hidden="true"></i> Ajouter une photo</h2>
-  <form method="post" action="{% url 'journal:photo_upload' %}" enctype="multipart/form-data" class="photo-upload-form">
-    {% csrf_token %}
-    <div class="form-grid">
-      {% include "partials/field.html" with field=upload_form.titre %}
-      {% include "partials/field.html" with field=upload_form.album %}
-      {% include "partials/field.html" with field=upload_form.image %}
+  <header class="gp-head">
+    <div>
+      <h1>Photos</h1>
+      <p class="muted">{{ photo_count }} souvenir{{ photo_count|pluralize }} · {{ personne_count }} personne{{ personne_count|pluralize }}</p>
     </div>
-    <button type="submit" class="btn btn-primary"><i data-lucide="plus" aria-hidden="true"></i>Uploader</button>
+    <div class="gp-head-actions">
+      <details class="gp-add">
+        <summary class="btn btn-primary"><i data-lucide="plus" aria-hidden="true"></i>Ajouter</summary>
+        <form method="post" action="{% url 'journal:photo_upload' %}" enctype="multipart/form-data" class="photo-upload-form gp-add-panel" data-photo-upload>
+          {% csrf_token %}
+          <div class="form-grid">
+            {% include "partials/field.html" with field=upload_form.titre %}
+            {% include "partials/field.html" with field=upload_form.album %}
+          </div>
+          <label class="upload-dropzone" data-dropzone>
+            <i data-lucide="image-plus" aria-hidden="true"></i>
+            <span>Glissez une image ou cliquez</span>
+            <small>JPG, PNG, WEBP, GIF — 10 Mo max</small>
+            {{ upload_form.image }}
+          </label>
+          <div class="upload-preview" data-upload-preview hidden></div>
+          <button type="submit" class="btn btn-primary btn-block"><i data-lucide="upload" aria-hidden="true"></i>Importer{% if face_consent %} et détecter{% endif %}</button>
+        </form>
+      </details>
+    </div>
+  </header>
+
+  {% if not face_consent %}
+  <form method="post" action="{% url 'journal:photo_consent' %}" class="gp-consent">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{% url 'journal:photo_hub' %}">
+    <p>Activez la reconnaissance faciale pour regrouper Marwa, Habiba, Maman…</p>
+    <label class="consent-check">
+      <input type="checkbox" name="consentement" value="1" required>
+      J’autorise la détection des visages.
+    </label>
+    <button type="submit" class="btn btn-primary btn-sm">Activer</button>
   </form>
-</section>
+  {% endif %}
 
-{% if personnes %}
-<section class="section-bar" style="margin-top:1.5rem">
-  <h2 class="section-title">Personnes récentes</h2>
-  <a class="link-arrow" href="{% url 'journal:personne_list' %}">Toutes</a>
-</section>
-<div class="chip-row" style="margin-bottom:1.5rem">
-  {% for p in personnes %}
-  <a class="chip" href="{{ p.get_absolute_url }}">{{ p.nom }}</a>
-  {% endfor %}
-</div>
-{% endif %}
+  {% if personnes %}
+  <section class="gp-section">
+    <div class="gp-section-head">
+      <h2>Personnes</h2>
+      <a href="{% url 'journal:personne_list' %}">Tout voir</a>
+    </div>
+    <div class="gp-people-row">
+      {% for p in personnes %}
+      {% include "partials/gp_person.html" %}
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
 
-{% if albums %}
-<section class="section-bar">
-  <h2 class="section-title">Albums</h2>
-  <a class="link-arrow" href="{% url 'journal:album_list' %}">Tous</a>
-</section>
-<div class="chip-row" style="margin-bottom:1.5rem">
-  {% for a in albums %}
-  <a class="chip" href="{{ a.get_absolute_url }}">{{ a.titre }}</a>
-  {% endfor %}
-</div>
-{% endif %}
+  {% if album_previews %}
+  <section class="gp-section">
+    <div class="gp-section-head">
+      <h2>Albums</h2>
+      <a href="{% url 'journal:album_list' %}">Tout voir</a>
+    </div>
+    <div class="gp-album-row">
+      {% for a in album_previews %}
+      {% include "partials/gp_album.html" %}
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
 
-{% if page_obj.object_list %}
-<div class="gallery photo-index-gallery">
-  {% for photo in page_obj %}
-  <a class="gallery-item" href="{{ photo.get_absolute_url }}">
-    {% if photo.has_file %}
-    <img src="{% url 'journal:photo_media' photo.pk %}" alt="" loading="lazy">
-    {% else %}
-    <div class="gallery-missing">Pas de fichier</div>
-    {% endif %}
-    <span class="gallery-caption">
-      <strong>{{ photo.titre|default:"Sans titre" }}</strong>
-      <small>{{ photo.get_statut_detection_display }}{% if photo.album %} · {{ photo.album.titre }}{% endif %}</small>
-    </span>
-  </a>
+  {% if date_groups %}
+  {% for g in date_groups %}
+  <section class="gp-section">
+    <h2 class="gp-date">
+      {% if g.is_today %}Aujourd’hui
+      {% elif g.is_yesterday %}Hier
+      {% else %}{{ g.date|date:"j F Y" }}{% endif %}
+    </h2>
+    <div class="photos-grid">
+      {% for photo in g.photos %}
+      {% include "partials/photos_tile.html" %}
+      {% endfor %}
+    </div>
+  </section>
   {% endfor %}
+  {% include "partials/pagination.html" %}
+  {% else %}
+  <div class="card empty">
+    <span class="empty-icon"><i data-lucide="image" aria-hidden="true"></i></span>
+    <h3>Aucune photo</h3>
+    <p>Ajoutez un souvenir pour commencer votre bibliothèque.</p>
+  </div>
+  {% endif %}
 </div>
-{% include "partials/pagination.html" %}
-{% else %}
-<div class="card empty">
-  <span class="empty-icon"><i data-lucide="image" aria-hidden="true"></i></span>
-  <h3>Aucune photo indexée</h3>
-  <p>Ajoutez une photo à une entrée du journal, ou uploadez ici. La sync se fait à chaque visite de cette page.</p>
-  <a class="btn btn-cta" href="{% url 'journal:entry_create' %}#champ-photo">Nouvelle entrée avec photo</a>
-</div>
-{% endif %}
 {% endblock %}

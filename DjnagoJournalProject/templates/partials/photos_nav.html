@@ -1,0 +1,5 @@
+<nav class="gp-tabs" aria-label="Photos">
+  <a class="{% if photos_nav == 'photos' %}is-active{% endif %}" href="{% url 'journal:photo_hub' %}">Photos</a>
+  <a class="{% if photos_nav == 'albums' %}is-active{% endif %}" href="{% url 'journal:album_list' %}">Albums</a>
+  <a class="{% if photos_nav == 'people' %}is-active{% endif %}" href="{% url 'journal:personne_list' %}">Personnes</a>
+</nav>

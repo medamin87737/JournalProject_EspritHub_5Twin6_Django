@@ -1,35 +1,77 @@
 {% extends "front/base.html" %}
 {% block title %}Albums{% endblock %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <span class="eyebrow">Module 5</span>
-    <h1>Albums</h1>
-    <p class="muted">Regroupez vos photos par thème ou voyage.</p>
-  </div>
-  <a class="btn" href="{% url 'journal:photo_hub' %}"><i data-lucide="arrow-left" aria-hidden="true"></i>Photos</a>
-</header>
+<div class="gp-library">
+  {% include "partials/photos_nav.html" %}
 
-<section class="card card-pad">
-  <h2 class="card-title">Nouvel album</h2>
-  <form method="post" action="{% url 'journal:album_create' %}">
-    {% csrf_token %}
-    {% include "partials/field.html" with field=form.titre %}
-    {% include "partials/field.html" with field=form.description %}
-    <button type="submit" class="btn btn-primary"><i data-lucide="plus" aria-hidden="true"></i>Créer</button>
-  </form>
-</section>
+  <header class="gp-head">
+    <div>
+      <h1>Albums</h1>
+      <p class="muted">Regroupés comme sur iPhone — personnes, voyages, souvenirs.</p>
+    </div>
+  </header>
 
-{% if albums %}
-<ul class="personne-list">
-  {% for a in albums %}
-  <li>
-    <a href="{{ a.get_absolute_url }}"><strong>{{ a.titre }}</strong></a>
-    <span class="muted small">{{ a.photos.count }} photo{{ a.photos.count|pluralize }}</span>
-  </li>
-  {% endfor %}
-</ul>
-{% else %}
-<div class="card empty"><h3>Aucun album</h3><p>Créez « Famille », « Vacances », etc.</p></div>
-{% endif %}
+  {% if personnes %}
+  <section class="gp-section">
+    <div class="gp-section-head">
+      <h2>Personnes</h2>
+      <a href="{% url 'journal:personne_list' %}">Tout voir</a>
+    </div>
+    <div class="gp-people-row">
+      {% for p in personnes %}
+      {% include "partials/gp_person.html" with href=p.get_absolute_url %}
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if people_albums %}
+  <section class="gp-section">
+    <div class="gp-section-head"><h2>Photos avec…</h2></div>
+    <div class="gp-album-grid">
+      {% for a in people_albums %}
+      {% include "partials/gp_album.html" %}
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="gp-section">
+    <div class="gp-section-head">
+      <h2>Mes albums</h2>
+    </div>
+    {% if my_albums %}
+    <div class="gp-album-grid">
+      {% for a in my_albums %}
+      {% include "partials/gp_album.html" %}
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="muted small">Créez un album pour un voyage, une fête, une année…</p>
+    {% endif %}
+  </section>
+
+  <details class="gp-add" {% if not my_albums %}open{% endif %}>
+    <summary class="btn btn-soft"><i data-lucide="plus" aria-hidden="true"></i>Nouvel album</summary>
+    <section class="card card-pad gp-add-panel">
+      <form method="post" action="{% url 'journal:album_create' %}">
+        {% csrf_token %}
+        {% include "partials/field.html" with field=form.titre %}
+        {% include "partials/field.html" with field=form.description %}
+        <button type="submit" class="btn btn-primary"><i data-lucide="plus" aria-hidden="true"></i>Créer</button>
+      </form>
+    </section>
+  </details>
+
+  {% if empty_albums %}
+  <details class="gp-empty-fold">
+    <summary>{{ empty_albums|length }} album{{ empty_albums|length|pluralize }} vide{{ empty_albums|length|pluralize }}</summary>
+    <ul class="gp-empty-list">
+      {% for a in empty_albums %}
+      <li><a href="{{ a.get_absolute_url }}">{{ a.titre }}</a></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</div>
 {% endblock %}

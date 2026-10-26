@@ -424,10 +424,20 @@ class AnalyseEmotion(models.Model):
 class Personne(models.Model):
     """Personne identifiable dans les photos / notes vocales (Module 5)."""
 
+    class Relation(models.TextChoices):
+        FAMILLE = 'famille', 'Famille'
+        AMI = 'ami', 'Ami(e)'
+        PROCHE = 'proche', 'Proche'
+        COLLEGUE = 'collegue', 'Collègue'
+        AUTRE = 'autre', 'Autre'
+
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='personnes', verbose_name='auteur'
     )
     nom = models.CharField('nom', max_length=120)
+    relation = models.CharField(
+        'relation', max_length=20, choices=Relation.choices, default=Relation.AUTRE, blank=True
+    )
     notes = models.TextField('notes', blank=True)
     photo = models.FileField(
         'photo',
@@ -469,6 +479,15 @@ class Album(models.Model):
     )
     titre = models.CharField('titre', max_length=160)
     description = models.TextField('description', blank=True)
+    personne = models.ForeignKey(
+        'Personne',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='albums_auto',
+        verbose_name='personne (album auto)',
+    )
+    est_auto = models.BooleanField('album automatique', default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -512,6 +531,13 @@ class Photo(models.Model):
         blank=True,
         validators=[FileExtensionValidator(PHOTO_EXTENSIONS)],
     )
+    miniature = models.FileField(
+        'miniature',
+        upload_to='photos/thumbs/%Y/%m/',
+        blank=True,
+        validators=[FileExtensionValidator(PHOTO_EXTENSIONS)],
+    )
+    date_prise = models.DateField('date', default=timezone.localdate, blank=True, null=True)
     titre = models.CharField('titre', max_length=160, blank=True)
     album = models.ForeignKey(
         Album, on_delete=models.SET_NULL, null=True, blank=True, related_name='photos', verbose_name='album'
@@ -552,7 +578,12 @@ class Photo(models.Model):
 
 
 class VisageDetecte(models.Model):
-    """Visage lié à une photo — détection stub locale ou ajout manuel (Module 5)."""
+    """Association « représente » : un visage d’une photo, éventuellement nommé."""
+
+    class Statut(models.TextChoices):
+        AUTO = 'auto', 'Suggestion auto'
+        VALIDE = 'valide', 'Validé'
+        REJETE = 'rejete', 'Rejeté'
 
     photo = models.ForeignKey(Photo, on_delete=models.CASCADE, related_name='visages', verbose_name='photo')
     personne = models.ForeignKey(
@@ -570,6 +601,7 @@ class VisageDetecte(models.Model):
     hauteur = models.FloatField('hauteur %', default=40.0)
     confiance = models.FloatField('confiance', default=0.0)
     encoding = models.JSONField('encodage visage', default=list, blank=True)
+    statut = models.CharField('statut', max_length=12, choices=Statut.choices, default=Statut.AUTO)
     est_manuel = models.BooleanField('ajout manuel', default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -1,0 +1,10 @@
+<a class="gp-person" href="{% if href %}{{ href }}{% else %}{{ p.get_absolute_url }}{% endif %}">
+  {% if p.photo %}
+  <img src="{% url 'journal:personne_media' p.pk %}" alt="{{ p.nom }}">
+  {% elif p.face_photo and p.face_photo.has_file %}
+  <img src="{% url 'journal:photo_media' p.face_photo.pk %}{% if p.face_photo.miniature %}?thumb=1{% endif %}" alt="{{ p.nom }}">
+  {% else %}
+  <span class="gp-person-ph">{{ p.nom|make_list|first|upper }}</span>
+  {% endif %}
+  <span>{{ p.nom }}</span>
+</a>

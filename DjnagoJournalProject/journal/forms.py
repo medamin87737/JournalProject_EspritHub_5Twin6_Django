@@ -193,20 +193,17 @@ class ResumeEditForm(StyledFormMixin, forms.ModelForm):
 
 
 class PersonneForm(StyledFormMixin, forms.ModelForm):
-    consentement_biometrique = forms.BooleanField(
-        label="J'accepte la reconnaissance faciale sur mes photos",
-        required=False,
-        help_text='Obligatoire pour activer la détection automatique de cette personne.',
-    )
-
     class Meta:
         model = Personne
-        fields = ('nom', 'notes', 'photo')
+        fields = ('nom', 'relation', 'notes', 'photo')
         widgets = {
             'notes': forms.Textarea(attrs={'rows': 3}),
             'photo': forms.FileInput(attrs={'accept': 'image/*'}),
         }
-        help_texts = {'photo': 'Photo de référence (avatar) — JPG, PNG ou WebP.'}
+        help_texts = {
+            'photo': 'Avatar — JPG, PNG ou WebP.',
+            'relation': 'Lien avec cette personne (famille, ami, proche…).',
+        }
 
     def clean_photo(self):
         photo = self.cleaned_data.get('photo')
@@ -240,7 +237,7 @@ class PhotoUploadForm(StyledFormMixin, forms.ModelForm):
         model = Photo
         fields = ('titre', 'image', 'album')
         help_texts = {
-            'image': 'JPG, PNG ou WebP. Sans IA : vous tagguez les personnes à la main.',
+            'image': 'JPG, PNG, WEBP ou GIF — 10 Mo max. Compression automatique.',
         }
 
     def __init__(self, user, *args, **kwargs):

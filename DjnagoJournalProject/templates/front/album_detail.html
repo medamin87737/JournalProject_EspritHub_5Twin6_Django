@@ -1,44 +1,61 @@
 {% extends "front/base.html" %}
 {% block title %}{{ album.titre }}{% endblock %}
 {% block content %}
-<nav class="breadcrumb" aria-label="Fil d’Ariane">
-  <a href="{% url 'journal:album_list' %}">Albums</a>
-  <span aria-hidden="true">/</span>
-  <span>{{ album.titre }}</span>
-</nav>
+<div class="gp-library">
+  {% include "partials/photos_nav.html" %}
 
-<header class="page-head">
-  <div>
-    <span class="eyebrow">Album</span>
-    <h1>{{ album.titre }}</h1>
-    <p class="muted">{{ photos|length }} photo{{ photos|length|pluralize }}</p>
-  </div>
-  <form method="post" action="{% url 'journal:album_delete' album.pk %}" data-confirm="Supprimer cet album ?">
-    {% csrf_token %}
-    <button type="submit" class="btn btn-ghost"><i data-lucide="trash-2" aria-hidden="true"></i>Supprimer</button>
-  </form>
-</header>
+  <nav class="breadcrumb" aria-label="Fil d’Ariane">
+    <a href="{% url 'journal:album_list' %}">Albums</a>
+    <span aria-hidden="true">/</span>
+    <span>{{ album.titre }}</span>
+  </nav>
 
-<section class="card card-pad">
-  <h2 class="card-title">Modifier</h2>
-  <form method="post">
-    {% csrf_token %}
-    {% include "partials/field.html" with field=form.titre %}
-    {% include "partials/field.html" with field=form.description %}
-    <button type="submit" class="btn btn-primary">Enregistrer</button>
-  </form>
-</section>
+  <header class="gp-head">
+    <div>
+      <h1>{{ album.titre }}</h1>
+      <p class="muted">{{ photos|length }} photo{{ photos|length|pluralize }}{% if album.personne %} · {{ album.personne.nom }}{% endif %}</p>
+    </div>
+    <div class="gp-head-actions">
+      <form method="post" action="{% url 'journal:album_delete' album.pk %}" data-confirm="Supprimer cet album ?">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-ghost"><i data-lucide="trash-2" aria-hidden="true"></i>Supprimer</button>
+      </form>
+    </div>
+  </header>
 
-{% if photos %}
-<div class="gallery" style="margin-top:1.5rem">
-  {% for photo in photos %}
-  <a class="gallery-item" href="{{ photo.get_absolute_url }}">
-    {% if photo.has_file %}<img src="{% url 'journal:photo_media' photo.pk %}" alt="" loading="lazy">{% endif %}
-    <span class="gallery-caption"><strong>{{ photo.titre|default:"Photo" }}</strong></span>
-  </a>
+  {% if photos %}
+  {% for g in date_groups %}
+  <section class="gp-section">
+    <h2 class="gp-date">
+      {% if g.is_today %}Aujourd’hui
+      {% elif g.is_yesterday %}Hier
+      {% else %}{{ g.date|date:"j F Y" }}{% endif %}
+    </h2>
+    <div class="photos-grid">
+      {% for photo in g.photos %}
+      {% include "partials/photos_tile.html" %}
+      {% endfor %}
+    </div>
+  </section>
   {% endfor %}
+  {% else %}
+  <div class="card empty">
+    <span class="empty-icon"><i data-lucide="image" aria-hidden="true"></i></span>
+    <h3>Album vide</h3>
+    <p>Assignez une photo depuis son détail, puis enregistrez.</p>
+  </div>
+  {% endif %}
+
+  <details class="gp-add">
+    <summary class="btn btn-ghost btn-sm"><i data-lucide="pencil" aria-hidden="true"></i> Modifier</summary>
+    <section class="card card-pad gp-add-panel">
+      <form method="post">
+        {% csrf_token %}
+        {% include "partials/field.html" with field=form.titre %}
+        {% include "partials/field.html" with field=form.description %}
+        <button type="submit" class="btn btn-primary">Enregistrer</button>
+      </form>
+    </section>
+  </details>
 </div>
-{% else %}
-<p class="muted" style="margin-top:1rem">Aucune photo dans cet album. Assignez-en une depuis le détail d’une photo.</p>
-{% endif %}
 {% endblock %}

@@ -2116,7 +2116,103 @@
     initAssistant();
     initLocationMap();
     initA11yPanel();
+    initPhotoModule();
   });
+
+  function initPhotoModule() {
+    const drop = $("[data-dropzone]");
+    const fileInput = drop && drop.querySelector('input[type="file"]');
+    const preview = $("[data-upload-preview]");
+    if (drop && fileInput) {
+      const showPreview = (file) => {
+        if (!preview || !file || !file.type.startsWith("image/")) return;
+        const url = URL.createObjectURL(file);
+        preview.hidden = false;
+        preview.innerHTML = `<img src="${url}" alt="Aperçu">`;
+      };
+      fileInput.addEventListener("change", () => showPreview(fileInput.files?.[0]));
+      ["dragenter", "dragover"].forEach((evt) => {
+        drop.addEventListener(evt, (e) => {
+          e.preventDefault();
+          drop.classList.add("is-drag");
+        });
+      });
+      ["dragleave", "drop"].forEach((evt) => {
+        drop.addEventListener(evt, (e) => {
+          e.preventDefault();
+          drop.classList.remove("is-drag");
+        });
+      });
+      drop.addEventListener("drop", (e) => {
+        const file = e.dataTransfer?.files?.[0];
+        if (!file) return;
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        fileInput.files = dt.files;
+        showPreview(file);
+      });
+    }
+
+    const stage = $("[data-photo-stage]");
+    const img = stage && $("#photo-img", stage);
+    const form = $("[data-face-add]");
+    if (stage && img && form) {
+      img.style.cursor = "crosshair";
+      img.addEventListener("click", (event) => {
+        const rect = img.getBoundingClientRect();
+        const x = ((event.clientX - rect.left) / rect.width) * 100;
+        const y = ((event.clientY - rect.top) / rect.height) * 100;
+        const xInput = form.querySelector('[name="x"]');
+        const yInput = form.querySelector('[name="y"]');
+        const wInput = form.querySelector('[name="largeur"]');
+        const hInput = form.querySelector('[name="hauteur"]');
+        const left = Math.max(0, x - 12);
+        const top = Math.max(0, y - 16);
+        if (xInput) xInput.value = left.toFixed(1);
+        if (yInput) yInput.value = top.toFixed(1);
+        if (wInput) wInput.value = "24";
+        if (hInput) hInput.value = "32";
+        let preview = stage.querySelector(".face-box-preview");
+        if (!preview) {
+          preview = document.createElement("span");
+          preview.className = "face-box face-box-preview";
+          preview.innerHTML = '<span class="face-num">+</span><span class="face-label">Nouveau</span>';
+          stage.appendChild(preview);
+        }
+        preview.style.left = `${left}%`;
+        preview.style.top = `${top}%`;
+        preview.style.width = "24%";
+        preview.style.height = "32%";
+        const details = form.closest("details");
+        if (details) details.open = true;
+        form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+    }
+
+    const detectForm = $("[data-detect-form]");
+    if (detectForm) {
+      detectForm.addEventListener("submit", () => {
+        const btn = detectForm.querySelector('button[type="submit"]');
+        if (btn && !btn.disabled) btn.classList.add("is-loading");
+      });
+    }
+
+    const detectUrl = stage && stage.dataset.detectUrl;
+    if (detectUrl) {
+      const tick = async () => {
+        try {
+          const res = await fetch(detectUrl, { headers: { Accept: "application/json" } });
+          const data = await res.json();
+          if (data.done) {
+            window.location.reload();
+            return;
+          }
+        } catch (_) {}
+        window.setTimeout(tick, 1500);
+      };
+      window.setTimeout(tick, 1200);
+    }
+  }
 })();
 
 

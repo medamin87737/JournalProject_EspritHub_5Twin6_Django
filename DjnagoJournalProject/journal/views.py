@@ -2,6 +2,7 @@ import calendar
 import csv
 import mimetypes
 from collections import Counter
+from itertools import groupby
 from datetime import date, datetime, timedelta
 
 import json
@@ -53,6 +54,7 @@ from .models import (
     VisageDetecte,
 )
 from . import photo_service
+from . import photo_jobs
 from . import resume_service
 from . import music_ai
 from .voice_jobs import start_for_entry
@@ -388,6 +390,17 @@ def entry_detail(request, pk):
     if principale is None:
         principale = next((i for i in illustrations if i.statut == ImageGeneree.Statut.TERMINEE and i.image), None)
     mood_style = image_ai.suggest_style(mood=entry.mood, title=entry.title, content=entry.content)
+    note_speakers = _enrich_diarisation(note_vocale) if note_vocale else []
+    personnes = []
+    taggable_users = []
+    if note_vocale:
+        from django.contrib.auth import get_user_model
+
+        User = get_user_model()
+        personnes = list(Personne.objects.filter(author=request.user).select_related('compte')[:40])
+        taggable_users = list(
+            User.objects.filter(is_active=True).exclude(pk=request.user.pk).order_by('username')[:40]
+        )
     return render(
         request,
         'front/entry_detail.html',
@@ -398,6 +411,9 @@ def entry_detail(request, pk):
             'similar': similar,
             'ai_ready': journal_ai.llm_configured(),
             'note_vocale': note_vocale,
+            'note_speakers': note_speakers,
+            'personnes': personnes,
+            'taggable_users': taggable_users,
             'voice_keys': {
                 'groq': voice_ai.groq_stt_configured(),
                 'hf': voice_ai.hf_configured(),
@@ -412,6 +428,11 @@ def entry_detail(request, pk):
             'suggested_style': mood_style,
             'illu_quota_left': image_ai.quota_remaining(request.user),
             'illu_quota_max': image_ai.monthly_quota_limit(),
+            'musiques': list(entry.musiques.all()[:8]),
+            'musique_styles': MusiqueGeneree.Style.choices,
+            'music_quota_left': music_ai.quota_remaining(request.user),
+            'music_quota_max': music_ai.monthly_quota_limit(),
+            'music_hf': music_ai.hf_configured(),
             'image_ready': image_ai.image_gen_ready(),
         },
     )
@@ -828,6 +849,95 @@ def ai_transcribe_audio(request):
     )
 
 
+def _speaker_group_key(segment: dict, index: int) -> str:
+    """Clé de regroupement : même personne / même nom = une seule carte."""
+    pid = str(segment.get('personne_id') or '').strip()
+    if pid:
+        return f'p:{pid}'
+    name = (segment.get('speaker') or segment.get('display_name') or '').strip().lower()
+    if name and not name.startswith('locuteur') and not name.startswith('speaker'):
+        return f'n:{name}'
+    spk = str(segment.get('speaker_id') or segment.get('speaker') or index).strip().lower()
+    return f's:{spk}'
+
+
+def _enrich_diarisation(note: NoteVocale):
+    """Ajoute photo / compte, et combine les passages du même locuteur."""
+    raw = list(note.diarisation or [])
+    if not raw:
+        text = (note.transcription_corrigee or note.transcription_brute or '').strip()
+        if text:
+            raw = [{'speaker': 'Locuteur 1', 'text': text, 'start': 0, 'end': 0}]
+    ids = [str(u.get('personne_id')) for u in raw if isinstance(u, dict) and u.get('personne_id')]
+    personnes = {}
+    if ids:
+        for p in Personne.objects.filter(pk__in=ids).select_related('compte'):
+            personnes[str(p.pk)] = p
+
+    enriched = []
+    for i, u in enumerate(raw):
+        if not isinstance(u, dict):
+            continue
+        item = dict(u)
+        item['index'] = i
+        pid = str(item.get('personne_id') or '')
+        p = personnes.get(pid)
+        if p:
+            item['speaker'] = p.nom or item.get('speaker') or f'Locuteur {i + 1}'
+            item['display_name'] = p.nom or item.get('speaker') or f'Locuteur {i + 1}'
+            item['personne_id'] = str(p.pk)
+            bust = int(p.updated_at.timestamp()) if p.updated_at else 0
+            item['photo_url'] = (
+                f"{reverse('journal:personne_media', args=[p.pk])}?v={bust}" if p.photo else ''
+            )
+            if p.compte_id:
+                item['compte_id'] = str(p.compte_id)
+                item['compte_label'] = p.compte.get_username()
+            else:
+                item['compte_id'] = ''
+                item['compte_label'] = ''
+        else:
+            item['display_name'] = item.get('speaker') or f'Locuteur {i + 1}'
+            item['photo_url'] = item.get('photo_url') or ''
+            item['compte_id'] = item.get('compte_id') or ''
+            item['compte_label'] = item.get('compte_label') or ''
+        enriched.append(item)
+
+    groups = {}
+    order = []
+    for item in enriched:
+        key = _speaker_group_key(item, item['index'])
+        if key not in groups:
+            groups[key] = {
+                **item,
+                'indices': [item['index']],
+                'texts': [item.get('text') or ''],
+            }
+            order.append(key)
+        else:
+            g = groups[key]
+            g['indices'].append(item['index'])
+            if item.get('text'):
+                g['texts'].append(item['text'])
+            if item.get('photo_url') and not g.get('photo_url'):
+                g['photo_url'] = item['photo_url']
+            if item.get('personne_id') and not g.get('personne_id'):
+                g['personne_id'] = item['personne_id']
+                g['display_name'] = item.get('display_name') or g['display_name']
+                g['compte_id'] = item.get('compte_id') or g.get('compte_id') or ''
+                g['compte_label'] = item.get('compte_label') or g.get('compte_label') or ''
+
+    out = []
+    for key in order:
+        g = groups[key]
+        texts = [t.strip() for t in g.pop('texts', []) if (t or '').strip()]
+        g['text'] = '\n\n'.join(texts)
+        g['passages'] = len(g['indices'])
+        g['index'] = g['indices'][0]
+        out.append(g)
+    return out
+
+
 def _note_payload(note: NoteVocale):
     sentiment = voice_ai.normalize_sentiment(note.sentiment_voix or {})
     return {
@@ -898,6 +1008,156 @@ def note_vocale_save_text(request, pk):
             fused = texte if not entry.content else f'{entry.content.strip()}\n\n{texte}'
         EntreeJournal.objects.filter(pk=entry.pk).update(content=fused)
     return JsonResponse({'ok': True, 'note': _note_payload(note)})
+
+
+@member_required
+@require_POST
+def note_vocale_speaker_update(request, pk):
+    """Renommer un locuteur, photo, lier une Personne / un compte."""
+    from django.contrib.auth import get_user_model
+
+    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
+    try:
+        note = entry.note_vocale
+    except NoteVocale.DoesNotExist:
+        return JsonResponse({'ok': False, 'error': 'Pas de note vocale.'}, status=404)
+
+    diar = list(note.diarisation or [])
+    if not diar:
+        text = (note.transcription_corrigee or note.transcription_brute or '').strip()
+        diar = [{'speaker': 'Locuteur 1', 'text': text, 'start': 0, 'end': 0}]
+    indices = []
+    raw_indices = (request.POST.get('indices') or '').strip()
+    if raw_indices:
+        for part in raw_indices.split(','):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                indices.append(int(part))
+            except ValueError:
+                pass
+    if not indices:
+        try:
+            indices = [int(request.POST.get('index', -1))]
+        except (TypeError, ValueError):
+            indices = [-1]
+    indices = [i for i in indices if 0 <= i < len(diar)]
+    if not indices:
+        return JsonResponse({'ok': False, 'error': 'Locuteur introuvable.'}, status=400)
+
+    name = (request.POST.get('name') or '').strip()[:120]
+    personne_id = (request.POST.get('personne_id') or '').strip()
+    compte_id = (request.POST.get('compte_id') or '').strip()
+    photo = request.FILES.get('photo')
+
+    personne = None
+    if personne_id:
+        personne = get_object_or_404(Personne, pk=personne_id, author=request.user)
+    elif name:
+        personne = Personne.objects.filter(author=request.user, nom__iexact=name).first()
+        if not personne:
+            personne = Personne(author=request.user, nom=name)
+            personne.save()
+
+    if personne:
+        if name and personne.nom != name:
+            personne.nom = name
+        if compte_id:
+            User = get_user_model()
+            compte = get_object_or_404(User, pk=compte_id, is_active=True)
+            if str(compte.pk) == str(request.user.pk):
+                return JsonResponse({'ok': False, 'error': 'Choisissez un autre compte que le vôtre.'}, status=400)
+            personne.compte = compte
+        elif 'compte_id' in request.POST and not compte_id:
+            personne.compte = None
+        try:
+            personne.save()
+        except Exception as exc:
+            return JsonResponse({'ok': False, 'error': f'Enregistrement impossible : {exc}'}, status=500)
+
+        if photo:
+            import uuid
+
+            from django.core.files.base import ContentFile
+
+            safe_name = f'{uuid.uuid4().hex}.pic'
+            try:
+                data = photo.read()
+                personne.photo.save(safe_name, ContentFile(data), save=True)
+            except OSError as exc:
+                return JsonResponse(
+                    {
+                        'ok': False,
+                        'error': f'Impossible d’enregistrer la photo. Détail : {exc}',
+                    },
+                    status=503,
+                )
+            except Exception as exc:
+                return JsonResponse({'ok': False, 'error': f'Photo non enregistrée : {exc}'}, status=500)
+
+        for i in indices:
+            diar[i]['personne_id'] = str(personne.pk)
+            diar[i]['speaker'] = personne.nom
+    elif name:
+        for i in indices:
+            diar[i]['speaker'] = name
+
+    note.diarisation = diar
+    note.save(update_fields=['diarisation', 'updated_at'])
+    return JsonResponse({'ok': True, 'note': _note_payload(note)})
+
+
+@member_required
+@require_POST
+def note_vocale_speaker_tag(request, pk):
+    """Envoie le passage du locuteur en notification sur le compte lié."""
+    from .services import NotificationService
+
+    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
+    try:
+        note = entry.note_vocale
+    except NoteVocale.DoesNotExist:
+        return JsonResponse({'ok': False, 'error': 'Pas de note vocale.'}, status=404)
+
+    body = _json_body(request)
+    diar = list(note.diarisation or [])
+    indices = []
+    for part in body.get('indices') or []:
+        try:
+            indices.append(int(part))
+        except (TypeError, ValueError):
+            pass
+    if not indices:
+        try:
+            indices = [int(body.get('index', -1))]
+        except (TypeError, ValueError):
+            indices = [-1]
+    indices = [i for i in indices if 0 <= i < len(diar)]
+    if not indices:
+        return JsonResponse({'ok': False, 'error': 'Locuteur introuvable.'}, status=400)
+
+    item = diar[indices[0]]
+    pid = item.get('personne_id')
+    if not pid:
+        return JsonResponse(
+            {'ok': False, 'error': 'Associez d’abord une personne / un compte à ce locuteur.'},
+            status=400,
+        )
+    personne = get_object_or_404(Personne, pk=pid, author=request.user)
+    if not personne.compte_id:
+        return JsonResponse(
+            {'ok': False, 'error': 'Cette personne n’a pas de compte EspritHub lié.'},
+            status=400,
+        )
+    parts = [(diar[i].get('text') or '').strip() for i in indices]
+    excerpt = '\n'.join(p for p in parts if p)
+    if len(excerpt) > 280:
+        excerpt = excerpt[:277] + '…'
+    who = request.user.get_full_name() or request.user.username
+    msg = f'{who} vous a tagué dans « {entry.title} » : {excerpt or "(passage vocal)"}'
+    NotificationService.envoyer(personne.compte, Notification.Type.VOCALE, msg)
+    return JsonResponse({'ok': True, 'sent_to': personne.compte.get_username()})
 
 
 def _illu_payload(illu: ImageGeneree, request=None):
@@ -1215,31 +1475,92 @@ def resume_delete(request, pk):
     return redirect('journal:resume_list')
 
 
-# --- Module 5 : Photos & personnes (sans IA / face_recognition) ---
+# --- Module 5 : Photos & personnes ---
+
+
+def _attach_album_covers(user, albums):
+    albums = list(albums)
+    covers, counts = {}, {}
+    ids = [a.pk for a in albums]
+    if ids:
+        for photo in Photo.objects.filter(author=user, album_id__in=ids).select_related('entree'):
+            counts[photo.album_id] = counts.get(photo.album_id, 0) + 1
+            covers.setdefault(photo.album_id, photo)
+    for album in albums:
+        album.cover = covers.get(album.pk)
+        album.n_photos = counts.get(album.pk, 0)
+    return albums
+
+
+def _attach_people_faces(user, personnes):
+    personnes = list(personnes)
+    face_photos = {}
+    ids = [p.pk for p in personnes]
+    if ids:
+        for visage in VisageDetecte.objects.filter(
+            personne_id__in=ids, photo__author=user
+        ).select_related('photo', 'photo__entree'):
+            if visage.personne_id not in face_photos and visage.photo_id:
+                face_photos[visage.personne_id] = visage.photo
+    for personne in personnes:
+        personne.face_photo = face_photos.get(personne.pk)
+    return personnes
+
+
+def _group_photos_by_date(photos):
+    today = timezone.localdate()
+    yesterday = today - timedelta(days=1)
+    groups = []
+    for key, items in groupby(photos, key=lambda p: p.date_prise or p.created_at.date()):
+        groups.append(
+            {
+                'date': key,
+                'is_today': key == today,
+                'is_yesterday': key == yesterday,
+                'photos': list(items),
+            }
+        )
+    return groups
 
 
 @member_required
 def photo_hub(request):
-    """Tableau Module 5 : photos indexées, personnes, albums."""
+    """Bibliothèque type Google Photos / iPhone : dates, personnes, albums."""
     synced = photo_service.sync_photos_from_entries(request.user)
     photos = Photo.objects.filter(author=request.user).select_related('entree', 'album')
-    personnes = Personne.objects.filter(author=request.user)
-    albums = Album.objects.filter(author=request.user)
-    page_obj = Paginator(photos, 18).get_page(request.GET.get('page'))
+    personnes = _attach_people_faces(request.user, Personne.objects.filter(author=request.user)[:16])
+    albums = _attach_album_covers(request.user, Album.objects.filter(author=request.user))
+    page_obj = Paginator(photos, 60).get_page(request.GET.get('page'))
     return render(
         request,
         'front/photo_hub.html',
         {
             'page_obj': page_obj,
+            'date_groups': _group_photos_by_date(page_obj.object_list),
             'photo_count': photos.count(),
-            'personne_count': personnes.count(),
-            'album_count': albums.count(),
-            'personnes': personnes[:8],
-            'albums': albums[:8],
+            'personne_count': Personne.objects.filter(author=request.user).count(),
+            'album_count': len(albums),
+            'personnes': personnes,
+            'album_previews': [a for a in albums if a.n_photos][:10],
             'synced': synced,
             'upload_form': PhotoUploadForm(request.user),
+            'face_consent': photo_service.user_has_face_consent(request.user),
+            'photos_nav': 'photos',
         },
     )
+
+
+@member_required
+@require_POST
+def photo_consent(request):
+    enabled = request.POST.get('consentement') in ('1', 'on', 'true')
+    request.user.consentement_reconnaissance_faciale = enabled
+    request.user.save(update_fields=['consentement_reconnaissance_faciale'])
+    if enabled:
+        messages.success(request, 'Consentement enregistré. La détection de visages est activée.')
+    else:
+        messages.info(request, 'Reconnaissance faciale désactivée. Les encodages existants restent jusqu’à suppression.')
+    return redirect(request.POST.get('next') or 'journal:photo_hub')
 
 
 @member_required
@@ -1250,29 +1571,23 @@ def photo_upload(request):
         photo = form.save(commit=False)
         photo.author = request.user
         photo.source = 'upload'
-        if not photo.titre and photo.image:
-            photo.titre = photo.image.name.rsplit('/', 1)[-1]
-        # Compression avant sauvegarde
-        if request.FILES.get('image'):
-            try:
-                compressed = photo_service.compress_and_save(request.FILES['image'])
-                from django.core.files.base import ContentFile
-                photo.image.save(
-                    photo.image.name or 'photo.jpg',
-                    ContentFile(compressed),
-                    save=False,
-                )
-            except Exception:
-                pass  # On garde l'original si la compression échoue
+        upload = request.FILES.get('image')
+        if upload:
+            upload.seek(0)
+            filename = (upload.name or 'photo.jpg').rsplit('/', 1)[-1]
+            if not photo.titre:
+                photo.titre = filename
+            photo_service.apply_image_bytes(photo, upload.read(), filename)
         photo.save()
-        # Lancer la détection automatique
-        try:
-            photo_service.detect_faces(photo, notify=True)
-        except Exception:
-            pass  # La détection échoue silencieusement — pas bloquant
-        messages.success(request, 'Photo ajoutée et analyse lancée.')
+        if photo_service.user_has_face_consent(request.user):
+            photo.statut_detection = Photo.StatutDetection.EN_COURS
+            photo.save(update_fields=['statut_detection', 'updated_at'])
+            photo_jobs.queue_face_detection(str(photo.pk), notify=True)
+            messages.success(request, 'Photo ajoutée. Détection des visages en cours…')
+        else:
+            messages.success(request, 'Photo ajoutée. Activez le consentement pour lancer la détection.')
         return redirect(photo)
-    messages.error(request, 'Upload impossible — vérifiez le fichier.')
+    messages.error(request, 'Upload impossible — vérifiez le format (JPG, PNG, WEBP, GIF) et la taille.')
     return redirect('journal:photo_hub')
 
 
@@ -1286,6 +1601,12 @@ def photo_detail(request, pk):
     album_form = PhotoAlbumForm(request.user, instance=photo)
     visage_form = VisageManuelForm(request.user)
     personnes = Personne.objects.filter(author=request.user)
+    visages = [
+        v
+        for v in photo.visages.select_related('personne')
+        if v.statut != VisageDetecte.Statut.REJETE
+    ]
+    named = sum(1 for v in visages if v.personne_id)
     return render(
         request,
         'front/photo_detail.html',
@@ -1294,7 +1615,12 @@ def photo_detail(request, pk):
             'album_form': album_form,
             'visage_form': visage_form,
             'personnes': personnes,
-            'visages': photo.visages.select_related('personne'),
+            'visages': visages,
+            'visages_count': len(visages),
+            'visages_named': named,
+            'visages_unnamed': len(visages) - named,
+            'face_consent': photo_service.user_has_face_consent(request.user),
+            'detect_pending': photo.statut_detection == Photo.StatutDetection.EN_COURS,
         },
     )
 
@@ -1302,7 +1628,10 @@ def photo_detail(request, pk):
 @member_required
 def photo_media(request, pk):
     photo = get_object_or_404(Photo.objects.select_related('entree'), pk=pk, author=request.user)
-    field = photo.resolve_file()
+    if request.GET.get('thumb') and photo.miniature:
+        field = photo.miniature
+    else:
+        field = photo.resolve_file()
     if not field:
         raise Http404
     try:
@@ -1319,8 +1648,13 @@ def photo_update_meta(request, pk):
     photo = get_object_or_404(Photo, pk=pk, author=request.user)
     form = PhotoAlbumForm(request.user, request.POST, instance=photo)
     if form.is_valid():
-        form.save()
+        photo = form.save()
+        if photo.album_id:
+            messages.success(request, f'Photo enregistrée dans l’album « {photo.album.titre} ».')
+            return redirect(photo.album)
         messages.success(request, 'Photo mise à jour.')
+    else:
+        messages.error(request, 'Impossible d’enregistrer l’album.')
     return redirect(photo)
 
 
@@ -1328,14 +1662,46 @@ def photo_update_meta(request, pk):
 @require_POST
 def photo_detect(request, pk):
     photo = get_object_or_404(Photo, pk=pk, author=request.user)
+    if not photo_service.user_has_face_consent(request.user):
+        messages.error(request, 'Activez d’abord le consentement reconnaissance faciale (RGPD).')
+        return redirect(photo)
     try:
         visages = photo_service.detect_faces(photo, notify=True)
-        n = len(visages)
-        named = sum(1 for v in visages if v.personne)
-        messages.info(request, f'{n} visage(s) détecté(s){f" — {named} reconnu(s)" if named else ""}.')
+        visibles = [v for v in visages if v.statut != VisageDetecte.Statut.REJETE]
+        n = len(visibles)
+        named = sum(1 for v in visibles if v.personne_id)
+        if n == 0:
+            messages.info(request, 'Aucun visage détecté. Cliquez la photo pour en ajouter un manuellement.')
+        elif named:
+            messages.success(
+                request,
+                f'{n} visage{"s" if n > 1 else ""} détecté{"s" if n > 1 else ""} — {named} déjà reconnu{"s" if named > 1 else ""}. Vérifiez les cadres.',
+            )
+        else:
+            messages.success(
+                request,
+                f'{n} visage{"s" if n > 1 else ""} détecté{"s" if n > 1 else ""}. Nommez-les dans le panneau de droite.',
+            )
+    except photo_service.FaceConsentRequired as exc:
+        messages.error(request, str(exc))
     except Exception as exc:
         messages.error(request, f'Détection impossible : {exc}')
     return redirect(photo)
+
+
+@member_required
+def photo_detect_status(request, pk):
+    photo = get_object_or_404(Photo, pk=pk, author=request.user)
+    return JsonResponse({
+        'ok': True,
+        'statut': photo.statut_detection,
+        'erreur': photo.erreur_detection,
+        'visages': photo.visages.count(),
+        'done': photo.statut_detection in (
+            Photo.StatutDetection.TERMINEE,
+            Photo.StatutDetection.ERREUR,
+        ),
+    })
 
 
 @member_required
@@ -1366,9 +1732,45 @@ def visage_assign(request, pk):
     if personne_id:
         personne = get_object_or_404(Personne, pk=personne_id, author=request.user)
         photo_service.assign_personne(visage, personne)
+        messages.success(request, f'Visage validé : {personne.nom}.')
     else:
         photo_service.assign_personne(visage, None)
-    messages.success(request, 'Personne associée.')
+        messages.success(request, 'Personne retirée.')
+    return redirect(visage.photo)
+
+
+@member_required
+@require_POST
+def visage_nommer(request, pk):
+    visage = get_object_or_404(VisageDetecte.objects.select_related('photo'), pk=pk, photo__author=request.user)
+    nom = (request.POST.get('nom') or '').strip()
+    relation = (request.POST.get('relation') or '').strip()
+    try:
+        photo_service.nommer_visage(visage, nom, author=request.user, relation=relation)
+        messages.success(request, f'Visage nommé « {nom} ». Ses prochaines photos seront reconnues automatiquement.')
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    return redirect(visage.photo)
+
+
+@member_required
+@require_POST
+def visage_valider(request, pk):
+    visage = get_object_or_404(VisageDetecte.objects.select_related('photo'), pk=pk, photo__author=request.user)
+    if not visage.personne_id:
+        messages.error(request, 'Assignez une personne avant de valider.')
+        return redirect(visage.photo)
+    photo_service.assign_personne(visage, visage.personne, statut=VisageDetecte.Statut.VALIDE)
+    messages.success(request, 'Suggestion validée.')
+    return redirect(visage.photo)
+
+
+@member_required
+@require_POST
+def visage_rejeter(request, pk):
+    visage = get_object_or_404(VisageDetecte.objects.select_related('photo'), pk=pk, photo__author=request.user)
+    photo_service.rejeter_visage(visage)
+    messages.info(request, 'Suggestion rejetée.')
     return redirect(visage.photo)
 
 
@@ -1395,11 +1797,11 @@ def photo_delete(request, pk):
 
 @member_required
 def personne_list(request):
-    personnes = Personne.objects.filter(author=request.user)
+    personnes = _attach_people_faces(request.user, Personne.objects.filter(author=request.user))
     return render(
         request,
         'front/personne_list.html',
-        {'personnes': personnes, 'form': PersonneForm()},
+        {'personnes': personnes, 'form': PersonneForm(), 'photos_nav': 'people'},
     )
 
 
@@ -1441,6 +1843,7 @@ def personne_detail(request, pk):
             'visages': visages,
             'photos': photos,
             'has_biometric': bool(personne.encoding_ref or visages.filter(encoding__isnull=False).exclude(encoding=[]).exists()),
+            'photos_nav': 'people',
         },
     )
 
@@ -1495,8 +1898,29 @@ def personne_delete(request, pk):
 
 @member_required
 def album_list(request):
-    albums = Album.objects.filter(author=request.user)
-    return render(request, 'front/album_list.html', {'albums': albums, 'form': AlbumForm()})
+    albums = _attach_album_covers(
+        request.user, Album.objects.filter(author=request.user).select_related('personne')
+    )
+    people_albums = [a for a in albums if a.est_auto and a.personne_id and a.n_photos]
+    my_albums = [a for a in albums if not a.est_auto and a.n_photos]
+    empty_albums = [a for a in albums if a.n_photos == 0]
+    personnes = _attach_people_faces(
+        request.user,
+        Personne.objects.filter(author=request.user),
+    )
+    return render(
+        request,
+        'front/album_list.html',
+        {
+            'albums': albums,
+            'people_albums': people_albums,
+            'my_albums': my_albums,
+            'empty_albums': empty_albums,
+            'personnes': personnes,
+            'form': AlbumForm(),
+            'photos_nav': 'albums',
+        },
+    )
 
 
 @member_required
@@ -1515,8 +1939,22 @@ def album_create(request):
 
 @member_required
 def album_detail(request, pk):
-    album = get_object_or_404(Album, pk=pk, author=request.user)
-    photos = album.photos.select_related('entree').all()
+    album = get_object_or_404(Album.objects.select_related('personne'), pk=pk, author=request.user)
+    photos = list(album.photos.select_related('entree').prefetch_related('visages__personne'))
+    albums = Album.objects.filter(author=request.user)
+    seen_p = {}
+    personnes = []
+    for photo in photos:
+        for visage in photo.visages.all():
+            if visage.personne_id and visage.personne_id not in seen_p:
+                seen_p[visage.personne_id] = True
+                personnes.append(visage.personne)
+            if len(personnes) >= 12:
+                break
+        if len(personnes) >= 12:
+            break
+    if album.personne_id and album.personne_id not in seen_p:
+        personnes.insert(0, album.personne)
     if request.method == 'POST':
         form = AlbumForm(request.POST, instance=album)
         if form.is_valid():
@@ -1528,7 +1966,15 @@ def album_detail(request, pk):
     return render(
         request,
         'front/album_detail.html',
-        {'album': album, 'form': form, 'photos': photos},
+        {
+            'album': album,
+            'form': form,
+            'photos': photos,
+            'date_groups': _group_photos_by_date(photos),
+            'albums': albums,
+            'personnes': personnes,
+            'photos_nav': 'albums',
+        },
     )
 
 

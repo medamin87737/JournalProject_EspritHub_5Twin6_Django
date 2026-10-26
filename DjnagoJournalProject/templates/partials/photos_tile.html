@@ -1,0 +1,7 @@
+<a class="photos-tile" href="{{ photo.get_absolute_url }}">
+  {% if photo.has_file %}
+  <img src="{% url 'journal:photo_media' photo.pk %}{% if photo.miniature %}?thumb=1{% endif %}" alt="{{ photo.titre|default:'Photo' }}" loading="lazy">
+  {% else %}
+  <span class="photos-tile-missing">Pas de fichier</span>
+  {% endif %}
+</a>

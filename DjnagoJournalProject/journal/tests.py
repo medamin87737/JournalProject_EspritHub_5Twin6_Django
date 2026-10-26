@@ -224,3 +224,122 @@ class JournalTests(TestCase):
         body = response.content.decode('utf-8')
         self.assertIn('Export', body)
         self.assertNotIn('Secret', body)
+
+    def _jpeg(self, color=(30, 90, 180)):
+        import io
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new('RGB', (400, 300), color).save(buf, format='JPEG')
+        return buf.getvalue()
+
+    def test_module5_photos_consent_grouping_and_albums(self):
+        from . import photo_service
+        from .models import Album, Personne, Photo, VisageDetecte
+
+        hub = reverse('journal:photo_hub')
+        self.assertEqual(self.client.get(hub).status_code, 200)
+        self.assertContains(self.client.get(hub), 'reconnaissance faciale')
+
+        upload = self.client.post(
+            reverse('journal:photo_upload'),
+            {
+                'titre': 'Soirée',
+                'image': SimpleUploadedFile('soir.jpg', self._jpeg(), content_type='image/jpeg'),
+            },
+        )
+        photo = Photo.objects.get(author=self.user, titre='Soirée')
+        self.assertTrue(photo.image)
+        self.assertTrue(photo.miniature)
+        self.assertRedirects(upload, photo.get_absolute_url())
+        self.assertContains(self.client.get(photo.get_absolute_url()), 'Activez le consentement')
+
+        self.client.post(reverse('journal:photo_consent'), {'consentement': '1'})
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.consentement_reconnaissance_faciale)
+
+        vec_a = photo_service._l2_normalize([1.0] + [0.0] * 127)
+        vec_b = photo_service._l2_normalize([0.95, 0.05] + [0.0] * 126)
+        vec_far = photo_service._l2_normalize([0.0] * 127 + [1.0])
+        ami = Personne.objects.create(
+            author=self.user, nom='Amine', relation=Personne.Relation.AMI, encoding_ref=vec_a
+        )
+        self.assertEqual(photo_service.suggest_personne(vec_b, self.user).pk, ami.pk)
+        self.assertIsNone(photo_service.suggest_personne(vec_far, self.user))
+
+        visage = VisageDetecte.objects.create(
+            photo=photo, encoding=vec_b, x=10, y=10, largeur=20, hauteur=25
+        )
+        self.client.post(reverse('journal:visage_nommer', args=[visage.pk]), {'nom': 'Amine'})
+        visage.refresh_from_db()
+        self.assertEqual(visage.personne_id, ami.pk)
+        self.assertEqual(visage.statut, VisageDetecte.Statut.VALIDE)
+        album = Album.objects.get(author=self.user, personne=ami, est_auto=True)
+        self.assertTrue(album.titre.startswith('Photos avec'))
+
+        self.client.post(reverse('journal:visage_valider', args=[visage.pk]))
+        self.client.post(reverse('journal:personne_delete_biometrie', args=[ami.pk]))
+        ami.refresh_from_db()
+        self.assertEqual(ami.encoding_ref, [])
+
+        cible = Personne.objects.create(author=self.user, nom='Famille')
+        self.client.post(reverse('journal:personne_merge', args=[ami.pk]), {'cible': str(cible.pk)})
+        self.assertFalse(Personne.objects.filter(pk=ami.pk).exists())
+        self.assertTrue(Personne.objects.filter(pk=cible.pk).exists())
+        self.assertEqual(self.client.get(reverse('journal:album_list')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('journal:personne_list')).status_code, 200)
+
+        vacances = Album.objects.create(author=self.user, titre='Vacances')
+        saved = self.client.post(
+            reverse('journal:photo_update_meta', args=[photo.pk]),
+            {'titre': 'Soirée', 'album': str(vacances.pk)},
+        )
+        self.assertRedirects(saved, vacances.get_absolute_url())
+        album_page = self.client.get(vacances.get_absolute_url())
+        self.assertContains(album_page, 'Vacances')
+        self.assertContains(album_page, 'photos-tile')
+        self.assertContains(self.client.get(reverse('journal:album_list')), 'gp-album')
+
+    def test_face_detector_drops_false_positives(self):
+        import numpy as np
+
+        from . import photo_service
+
+        cv2, _ = photo_service._require_cv()
+        # Grille type fenêtre — l’ancien Haar profil y voyait plusieurs « visages ».
+        grid = np.full((640, 800, 3), 170, dtype=np.uint8)
+        grid[:, ::36] = 40
+        grid[::36, :] = 40
+        self.assertEqual(photo_service._detect_faces_cv(grid), [])
+
+        img = np.random.randint(30, 90, (400, 500, 3), dtype=np.uint8)
+        img[40:240, 30:210] = np.random.randint(70, 200, (200, 180, 3), dtype=np.uint8)
+        img[50:240, 260:430] = np.random.randint(70, 200, (190, 170, 3), dtype=np.uint8)
+        boxes = [
+            {'x': 30, 'y': 40, 'w': 180, 'h': 200, 'score': 0.93},
+            {'x': 260, 'y': 50, 'w': 170, 'h': 190, 'score': 0.91},
+            {'x': 8, 'y': 8, 'w': 22, 'h': 24, 'score': 0.4},
+            {'x': 400, 'y': 10, 'w': 18, 'h': 20, 'score': 0.35},
+            {'x': 100, 'y': 300, 'w': 16, 'h': 18, 'score': 0.3},
+            {'x': 200, 'y': 20, 'w': 25, 'h': 70, 'score': 0.5},
+        ]
+        kept = photo_service._filter_detected_faces(img, boxes)
+        self.assertEqual(len(kept), 2)
+        self.assertTrue(photo_service.YUNET_MODEL.exists())
+        self.assertGreater(photo_service.YUNET_MODEL.stat().st_size, 100000)
+
+        from .models import Personne
+
+        marwa_vec = photo_service._l2_normalize([1.0] + [0.0] * 127)
+        habiba_vec = photo_service._l2_normalize([0.0] * 127 + [1.0])
+        Personne.objects.create(author=self.user, nom='Marwa', encoding_ref=marwa_vec)
+        Personne.objects.create(author=self.user, nom='Habiba', encoding_ref=habiba_vec)
+        q_m = photo_service._l2_normalize([0.99, 0.01] + [0.0] * 126)
+        q_h = photo_service._l2_normalize([0.0] * 126 + [0.01, 0.99])
+        assigned = photo_service.match_encodings_to_personnes([q_m, q_h], self.user)
+        names = sorted(a[0].nom for a in assigned if a)
+        self.assertEqual(names, ['Habiba', 'Marwa'])
+        dup = photo_service.match_encodings_to_personnes([q_m, q_m], self.user)
+        got = [a[0].nom if a else None for a in dup]
+        self.assertEqual(got.count('Marwa'), 1)
+        self.assertEqual(got.count(None), 1)

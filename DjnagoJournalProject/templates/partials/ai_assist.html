@@ -1,0 +1,25 @@
+<section class="ai-assist" data-ai-form
+  data-url-aide="{% url 'journal:ai_aide' %}"
+  data-url-tags="{% url 'journal:ai_tags' %}"
+  data-url-mood="{% url 'journal:ai_mood' %}"
+  data-url-title="{% url 'journal:ai_suggest_title' %}"
+  data-url-intentions="{% url 'journal:ai_extract_intentions' %}"
+  data-url-reminder="{% url 'journal:reminder_from_intention' %}"
+  aria-labelledby="ai-assist-title">
+  <div class="ai-assist-head">
+    <span class="ai-assist-icon"><i data-lucide="sparkles" aria-hidden="true"></i></span>
+    <div>
+      <h2 id="ai-assist-title" class="card-title">Assistance IA &amp; Intentions</h2>
+      <p class="muted small">Titre auto, tags, humeur et détection d’objectifs avec création de rappels.{% if not ai_ready %} <span class="ai-local-hint">Titre et objectifs marchent déjà en local — ajoutez <code>GROQ_API_KEY</code> pour les pistes, tags et humeur.</span>{% endif %}</p>
+    </div>
+  </div>
+  <div class="ai-assist-actions">
+    <button type="button" class="btn btn-primary btn-sm" data-ai-action="title"><i data-lucide="heading" aria-hidden="true"></i>Suggérer un titre</button>
+    <button type="button" class="btn btn-soft btn-sm" data-ai-action="intentions"><i data-lucide="list-checks" aria-hidden="true"></i>Repérer mes objectifs</button>
+    <button type="button" class="btn btn-soft btn-sm" data-ai-action="aide" {% if not ai_ready %}disabled title="Clé IA requise"{% endif %}><i data-lucide="lightbulb" aria-hidden="true"></i>3 pistes d’écriture</button>
+    <button type="button" class="btn btn-soft btn-sm" data-ai-action="tags" {% if not ai_ready %}disabled title="Clé IA requise"{% endif %}><i data-lucide="tags" aria-hidden="true"></i>Suggérer des tags</button>
+    <button type="button" class="btn btn-soft btn-sm" data-ai-action="mood" {% if not ai_ready %}disabled title="Clé IA requise"{% endif %}><i data-lucide="heart-pulse" aria-hidden="true"></i>Détecter l’humeur</button>
+  </div>
+  <p class="ai-assist-status muted small" data-ai-status role="status" aria-live="polite" hidden></p>
+  <ul class="ai-assist-list" data-ai-results hidden></ul>
+</section>

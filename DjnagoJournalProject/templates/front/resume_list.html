@@ -1,13 +1,49 @@
 {% extends "front/base.html" %}
+{% load static %}
 {% block title %}Résumés{% endblock %}
 {% block content %}
 <header class="page-head">
   <div>
     <span class="eyebrow">Module 3</span>
     <h1>Résumés & Analyses</h1>
-    <p class="muted">Récits de période, analyse d’émotions, tendances glissantes (pandas) & corrélations.</p>
+    <p class="muted">Récits de période, assistance IA à l’écriture, analyse d’émotions, tendances glissantes (pandas) & corrélations.</p>
   </div>
 </header>
+
+<form class="ai-assist-playground" onsubmit="return false;">
+  <div class="card card-pad" style="margin-bottom: 1.5rem;">
+    <div class="field">
+      <label for="id_title">Titre</label>
+      <input id="id_title" class="input" name="title" maxlength="160" placeholder="Le titre se remplira avec « Suggérer un titre »">
+    </div>
+    <div class="field field-writing">
+      <label for="id_content">Votre texte</label>
+      <textarea id="id_content" class="input" name="content" rows="6" placeholder="Écrivez ou collez une note : « demain je dois… », « je veux… ». L’IA s’en sert pour le titre, les objectifs, les tags et l’humeur."></textarea>
+    </div>
+    <div class="field">
+      <label for="id_tags_input">Tags</label>
+      <input id="id_tags_input" class="input" name="tags_input" placeholder="famille, gratitude">
+    </div>
+    <fieldset class="field mood-picker">
+      <legend class="field-label">Humeur</legend>
+      <div class="mood-options">
+        {% for value, label in moods %}
+        <label class="mood-option mood-{{ value }}">
+          <input type="radio" name="mood" value="{{ value }}">
+          <img class="mood-emoji" src="{% static 'img/emojis/' %}{{ value }}.svg" alt="" width="22" height="22" decoding="async">
+          <span>{{ label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    {% include "partials/ai_assist.html" %}
+    <p class="ai-assist-save">
+      <a class="btn btn-cta btn-sm" data-ai-open-entry href="{% url 'journal:entry_create' %}">
+        <i data-lucide="plus" aria-hidden="true"></i>Enregistrer comme nouvelle entrée
+      </a>
+    </p>
+  </div>
+</form>
 
 {% if safety_alert and safety_alert.has_alert %}
 <section class="card card-pad" style="border-left: 4px solid var(--color-danger, #e11d48); background: rgba(225, 29, 72, 0.04); margin-bottom: 1.5rem;" role="alert">
