@@ -4,18 +4,87 @@
 <header class="page-head">
   <div>
     <span class="eyebrow">Module 3</span>
-    <h1>Résumés</h1>
-    <p class="muted">Récits de période et analyse d’humeur — génération locale (sans IA pour l’instant).</p>
+    <h1>Résumés & Analyses</h1>
+    <p class="muted">Récits de période, analyse d’émotions, tendances glissantes (pandas) & corrélations.</p>
   </div>
 </header>
 
+{% if safety_alert and safety_alert.has_alert %}
+<section class="card card-pad" style="border-left: 4px solid var(--color-danger, #e11d48); background: rgba(225, 29, 72, 0.04); margin-bottom: 1.5rem;" role="alert">
+  <div style="display: flex; gap: 1rem; align-items: flex-start;">
+    <div style="font-size: 1.75rem; color: #e11d48; line-height: 1;">
+      <i data-lucide="heart-handshake" aria-hidden="true"></i>
+    </div>
+    <div style="flex: 1;">
+      <h2 class="card-title" style="color: #e11d48; margin-bottom: 0.5rem;">{{ safety_alert.title }}</h2>
+      <p style="margin-bottom: 0.75rem;">{{ safety_alert.message }}</p>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-top: 1rem; background: #fff; padding: 1rem; border-radius: 8px; border: 1px solid rgba(0,0,0,0.06);">
+        <div>
+          <strong><i data-lucide="user-check" style="width:16px; height:16px; vertical-align:middle; margin-right:4px;"></i> Parler à un professionnel</strong>
+          <p class="small muted" style="margin-top: 4px;">{{ safety_alert.psy_advice }}</p>
+        </div>
+        <div>
+          <strong><i data-lucide="users" style="width:16px; height:16px; vertical-align:middle; margin-right:4px;"></i> Contacter un proche</strong>
+          <p class="small muted" style="margin-top: 4px;">{{ safety_alert.proche_advice }}</p>
+        </div>
+      </div>
+      <div style="margin-top: 1rem;">
+        <span class="small" style="font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: #555;">Numéros d'écoute gratuits et anonymes :</span>
+        <ul style="margin: 0.5rem 0 0 1.25rem; font-size: 0.9rem;">
+          {% for contact in safety_alert.emergency_contacts %}
+          <li><strong>{{ contact.label }} :</strong> <code style="font-size:1rem; color:#e11d48;">{{ contact.number }}</code> — <span class="muted">{{ contact.detail }}</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+{% endif %}
+
 <section class="card card-pad resume-create" aria-labelledby="resume-create-title">
-  <h2 id="resume-create-title" class="card-title"><i data-lucide="sparkles" aria-hidden="true"></i> Générer un résumé</h2>
+  <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 0.5rem;">
+    <h2 id="resume-create-title" class="card-title" style="margin:0;"><i data-lucide="sparkles" aria-hidden="true"></i> Générer un résumé</h2>
+    
+    <div style="display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
+      <!-- Sélecteur parmi les vraies notes écrites -->
+      <div style="display: flex; align-items: center; gap: 0.4rem;">
+        <label for="global-date-ref" class="small muted" style="font-weight: 600;">
+          <i data-lucide="calendar" style="width:14px; height:14px; vertical-align:middle; margin-right:2px;"></i> Choisir une note :
+        </label>
+        <select id="global-date-ref" class="input select select-sm" style="width: auto; max-width: 330px; padding: 4px 10px; font-size: 0.88rem;">
+          <option value="">Aujourd'hui (par défaut)</option>
+          {% for entry in available_entries %}
+          <option value="{{ entry.entry_date|date:'Y-m-d' }}">{{ entry.entry_date|date:'d/m/Y' }} — {{ entry.title|truncatechars:32 }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <!-- Sélecteur de Ton -->
+      <div style="display: flex; align-items: center; gap: 0.4rem;">
+        <label for="global-ton-select" class="small muted" style="font-weight: 600;">
+          <i data-lucide="feather" style="width:14px; height:14px; vertical-align:middle; margin-right:2px;"></i> Ton :
+        </label>
+        <select id="global-ton-select" class="input select select-sm" style="width: auto; padding: 4px 10px; font-size: 0.88rem;">
+          <option value="neutre">Neutre & Factuel</option>
+          <option value="poetique">Poétique & Évocateur</option>
+          <option value="humoristique">Humoristique & Léger</option>
+          <option value="lettre">Lettre à soi-même</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <p class="muted small" style="margin: 0.25rem 0 1rem 0;">
+    💡 <strong>Astuce :</strong> Choisissez une de vos notes écrites pour résumer ce jour ou cette semaine-là, ou laissez sur « Aujourd'hui » pour la période actuelle.
+  </p>
+
   <div class="resume-create-actions">
     {% for value, label in resume_types %}
-    <form method="post" action="{% url 'journal:resume_generate' %}">
+    <form method="post" action="{% url 'journal:resume_generate' %}" onsubmit="this.querySelector('[name=ton]').value = document.getElementById('global-ton-select').value; this.querySelector('[name=ref]').value = document.getElementById('global-date-ref').value;">
       {% csrf_token %}
       <input type="hidden" name="type" value="{{ value }}">
+      <input type="hidden" name="ton" value="neutre">
+      <input type="hidden" name="ref" value="">
       <button type="submit" class="btn {% if value == 'jour' %}btn-primary{% else %}btn-soft{% endif %}">
         <i data-lucide="{% if value == 'jour' %}sun{% elif value == 'semaine' %}calendar-range{% else %}calendar-days{% endif %}" aria-hidden="true"></i>
         {{ label }}
@@ -25,28 +94,87 @@
   </div>
 </section>
 
-<section class="card card-pad resume-chart" aria-labelledby="mood-chart-title">
-  <h2 id="mood-chart-title" class="card-title"><i data-lucide="activity" aria-hidden="true"></i> Graphique d’humeur (30 jours)</h2>
-  <p class="muted small">Score local 0–100 à partir des humeurs de vos entrées (pas d’IA).</p>
-  <div class="mood-line-chart" role="img" aria-label="Évolution du score d’humeur sur 30 jours">
-    {% for point in mood_chart %}
-    <div class="mood-line-col" title="{% if point.score != None %}{{ point.label }} : {{ point.score }}{% else %}{{ point.label }} : aucune donnée{% endif %}">
-      <span class="mood-line-bar-wrap">
-        {% if point.score != None %}
-        <i class="mood-line-bar" style="height: {{ point.score }}%"></i>
-        {% else %}
-        <i class="mood-line-bar is-empty"></i>
-        {% endif %}
-      </span>
-      {% if forloop.counter0|divisibleby:5 or forloop.last %}<span class="mood-line-label">{{ point.label }}</span>{% else %}<span class="mood-line-label is-hide" aria-hidden="true"></span>{% endif %}
-    </div>
-    {% empty %}
-    <p class="muted small">Pas encore de données d’humeur.</p>
+{% if trends and trends.has_data %}
+<section class="card card-pad" aria-labelledby="mood-trend-title" style="margin-top: 1rem;">
+  <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+    <h2 id="mood-trend-title" class="card-title" style="margin: 0;">
+      <i data-lucide="trending-up" aria-hidden="true"></i> Tendance d’humeur (Moyenne glissante 7j / 30j avec Pandas)
+    </h2>
+    <span class="badge {% if trends.direction == 'up' %}badge-success{% elif trends.direction == 'down' %}badge-danger{% else %}badge-neutral{% endif %}" style="font-size: 0.85rem; padding: 6px 12px;">
+      <i data-lucide="{% if trends.direction == 'up' %}trending-up{% elif trends.direction == 'down' %}trending-down{% else %}minus{% endif %}" style="width:14px; height:14px; vertical-align:middle; margin-right:4px;"></i>
+      Tendance : {% if trends.direction == 'up' %}+{{ trends.delta_7 }} pts (En hausse){% elif trends.direction == 'down' %}{{ trends.delta_7 }} pts (En baisse){% else %}Stable{% endif %}
+    </span>
+  </div>
+  <p style="margin: 0.75rem 0 0 0; font-size: 0.95rem;">
+    <i data-lucide="sparkle" style="width:15px; height:15px; vertical-align:middle; color: var(--color-primary, #6366f1); margin-right: 4px;"></i>
+    <strong>Analyse statistique :</strong> {{ trends.summary }}
+  </p>
+</section>
+{% endif %}
+
+{% if correlations and correlations.has_enough_data %}
+<section class="card card-pad" aria-labelledby="correlations-title" style="margin-top: 1.5rem;">
+  <h2 id="correlations-title" class="card-title">
+    <i data-lucide="compass" aria-hidden="true"></i> Corrélations Humeur & Contexte (Axe 1)
+  </h2>
+  <p class="muted small">Croisement statistique entre vos humeurs, vos lieux, catégories et étiquettes (calculé avec Pandas).</p>
+
+  <ul style="list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 0.5rem;">
+    {% for insight in correlations.insights %}
+    <li style="display: flex; gap: 0.5rem; align-items: baseline; font-size: 0.95rem;">
+      <i data-lucide="check-circle" style="width:16px; height:16px; color: var(--color-success, #10b981); flex-shrink: 0;"></i>
+      <span>{{ insight }}</span>
+    </li>
     {% endfor %}
+  </ul>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-top: 1rem;">
+    {% if correlations.by_category %}
+    <div style="background: rgba(0,0,0,0.02); padding: 0.75rem 1rem; border-radius: 8px;">
+      <span class="small muted" style="font-weight: 600; text-transform: uppercase;">Top Catégories</span>
+      <ul style="list-style: none; padding: 0; margin: 0.5rem 0 0 0; font-size: 0.9rem;">
+        {% for cat in correlations.by_category|slice:":3" %}
+        <li style="display: flex; justify-content: space-between; padding: 2px 0;">
+          <span>{{ cat.name }}</span>
+          <strong>{{ cat.avg_score|floatformat:0 }}/100</strong>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    {% if correlations.by_location %}
+    <div style="background: rgba(0,0,0,0.02); padding: 0.75rem 1rem; border-radius: 8px;">
+      <span class="small muted" style="font-weight: 600; text-transform: uppercase;">Top Lieux</span>
+      <ul style="list-style: none; padding: 0; margin: 0.5rem 0 0 0; font-size: 0.9rem;">
+        {% for loc in correlations.by_location|slice:":3" %}
+        <li style="display: flex; justify-content: space-between; padding: 2px 0;">
+          <span>{{ loc.name }}</span>
+          <strong>{{ loc.avg_score|floatformat:0 }}/100</strong>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    {% if correlations.by_tag %}
+    <div style="background: rgba(0,0,0,0.02); padding: 0.75rem 1rem; border-radius: 8px;">
+      <span class="small muted" style="font-weight: 600; text-transform: uppercase;">Top Tags</span>
+      <ul style="list-style: none; padding: 0; margin: 0.5rem 0 0 0; font-size: 0.9rem;">
+        {% for t in correlations.by_tag|slice:":3" %}
+        <li style="display: flex; justify-content: space-between; padding: 2px 0;">
+          <span>#{{ t.name }}</span>
+          <strong>{{ t.avg_score|floatformat:0 }}/100</strong>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
   </div>
 </section>
+{% endif %}
 
-<form class="toolbar" method="get" aria-label="Filtrer les résumés">
+<form class="toolbar" method="get" aria-label="Filtrer les résumés" style="margin-top: 1.5rem;">
   <div class="toolbar-filters">
     <label class="sr-only" for="filter-type">Type</label>
     <select id="filter-type" class="input select" name="type" data-autosubmit>
@@ -66,6 +194,8 @@
     <div class="resume-card-meta">
       <span class="badge no-dot">{{ resume.get_type_display }}</span>
       <span class="muted small">{{ resume.periode_label }}</span>
+      {% if resume.mot_totem %}<span class="badge no-dot" style="background:#fef3c7; color:#92400e;">🌟 {{ resume.mot_totem }}</span>{% endif %}
+      <span class="badge no-dot" style="background:#f1f5f9; color:#475569;">{{ resume.get_ton_display|default:"Neutre" }}</span>
       {% if resume.modifie_manuellement %}<span class="badge badge-illu no-dot">Édité</span>{% endif %}
       <span class="badge no-dot">{{ resume.get_statut_display }}</span>
     </div>
@@ -86,7 +216,7 @@
 <div class="card empty">
   <span class="empty-icon"><i data-lucide="scroll-text" aria-hidden="true"></i></span>
   <h3>Aucun résumé pour l’instant</h3>
-  <p>Générez le résumé du jour à partir de vos entrées (calcul local, sans clé API).</p>
+  <p>Générez le résumé du jour, de la semaine ou du mois à partir de vos entrées.</p>
 </div>
 {% endif %}
 {% endblock %}

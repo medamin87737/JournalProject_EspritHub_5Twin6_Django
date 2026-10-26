@@ -408,7 +408,11 @@
           ? root.dataset.urlAide
           : action === "tags"
             ? root.dataset.urlTags
-            : root.dataset.urlMood;
+            : action === "mood"
+              ? root.dataset.urlMood
+              : action === "title"
+                ? root.dataset.urlTitle
+                : root.dataset.urlIntentions;
       if (!url) return;
 
       button.disabled = true;
@@ -470,6 +474,43 @@
               ? `Humeur proposée : ${data.humeur}. ${data.raison}`
               : `Humeur proposée : ${data.humeur}.`
           );
+        } else if (action === "title" && data.title) {
+          const titleInput = document.querySelector("#id_title");
+          if (titleInput) {
+            titleInput.value = data.title;
+            titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+          setAiStatus(status, `Titre appliqué : « ${data.title} »`);
+        } else if (action === "intentions") {
+          const list = data.intentions || [];
+          if (list.length === 0) {
+            setAiStatus(status, "Aucun objectif ou intention d'action repéré dans le texte.");
+          } else {
+            setAiStatus(status, "Cliquez sur un objectif pour créer automatiquement un rappel :");
+            list.forEach((item) => {
+              const li = document.createElement("li");
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "ai-suggest";
+              btn.innerHTML = `<strong>${item.title}</strong> — <span class="muted">${item.note}</span> (Créer un rappel)`;
+              btn.addEventListener("click", async () => {
+                const urlRem = root.dataset.urlReminder;
+                if (!urlRem) return;
+                try {
+                  const res = await postJson(urlRem, { title: item.title, note: item.note });
+                  if (res.ok) {
+                    btn.disabled = true;
+                    btn.innerHTML = `✅ Rappel créé : ${item.title}`;
+                  }
+                } catch (e) {
+                  alert("Erreur lors de la création du rappel : " + e.message);
+                }
+              });
+              li.appendChild(btn);
+              results.appendChild(li);
+            });
+            results.hidden = false;
+          }
         }
         refreshIcons();
       } catch (error) {
