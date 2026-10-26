@@ -14,9 +14,11 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_POST
 
 from . import ai as journal_ai
+from .safety_service import SafetyService
+from . import pdf_service
 from . import image_ai
 from . import voice_ai
 from .decorators import member_required
@@ -39,7 +41,6 @@ from .models import (
     AnalyseEmotion,
     EntreeJournal,
     ImageGeneree,
-    MusiqueGeneree,
     NoteVocale,
     Notification,
     Personne,
@@ -49,11 +50,8 @@ from .models import (
     Resume,
     VisageDetecte,
 )
-from . import music_ai
-from . import pdf_service
 from . import photo_service
 from . import resume_service
-from .safety_service import SafetyService
 from .voice_jobs import start_for_entry
 
 MOOD_ORDER = [choice.value for choice in EntreeJournal.Mood]
@@ -171,9 +169,20 @@ def dashboard(request):
 
 
 def _prompt_du_jour(request):
-    """Lit uniquement le cache session — jamais d’appel LLM au chargement de page."""
+    """Cache le prompt Gemini une fois par jour et par utilisateur (session)."""
     today = timezone.localdate().isoformat()
-    return request.session.get(f'prompt_du_jour:{today}')
+    cache_key = f'prompt_du_jour:{today}'
+    cached = request.session.get(cache_key)
+    if cached:
+        return cached
+    if not journal_ai.llm_configured():
+        return None
+    try:
+        prompt = journal_ai.prompt_du_jour(request.user, timezone.localdate())
+    except journal_ai.AIUnavailable:
+        return None
+    request.session[cache_key] = prompt
+    return prompt
 
 
 def _json_body(request):
@@ -361,8 +370,12 @@ def entry_detail(request, pk):
     older = entries.filter(
         Q(entry_date__lt=entry.entry_date) | Q(entry_date=entry.entry_date, created_at__lt=entry.created_at)
     ).first()
-    # Pas d’appel LLM ici — page légère / rapide
     similar = []
+    if journal_ai.gemini_configured() and (entry.content or entry.title):
+        try:
+            similar = journal_ai.entrees_similaires(entry, limit=4)
+        except journal_ai.AIUnavailable:
+            similar = []
     try:
         note_vocale = entry.note_vocale
     except NoteVocale.DoesNotExist:
@@ -371,19 +384,7 @@ def entry_detail(request, pk):
     principale = next((i for i in illustrations if i.est_principale and i.statut == ImageGeneree.Statut.TERMINEE), None)
     if principale is None:
         principale = next((i for i in illustrations if i.statut == ImageGeneree.Statut.TERMINEE and i.image), None)
-    # Style local uniquement (pas de Groq/Gemini à l’affichage)
-    mood_style = image_ai.suggest_style(mood=entry.mood, title='', content='')
-    note_speakers = _enrich_diarisation(note_vocale) if note_vocale else []
-    personnes = []
-    taggable_users = []
-    if note_vocale:
-        from django.contrib.auth import get_user_model
-
-        User = get_user_model()
-        personnes = list(Personne.objects.filter(author=request.user).select_related('compte')[:40])
-        taggable_users = list(
-            User.objects.filter(is_active=True).exclude(pk=request.user.pk).order_by('username')[:40]
-        )
+    mood_style = image_ai.suggest_style(mood=entry.mood, title=entry.title, content=entry.content)
     return render(
         request,
         'front/entry_detail.html',
@@ -394,9 +395,6 @@ def entry_detail(request, pk):
             'similar': similar,
             'ai_ready': journal_ai.llm_configured(),
             'note_vocale': note_vocale,
-            'note_speakers': note_speakers,
-            'personnes': personnes,
-            'taggable_users': taggable_users,
             'voice_keys': {
                 'groq': voice_ai.groq_stt_configured(),
                 'hf': voice_ai.hf_configured(),
@@ -411,11 +409,6 @@ def entry_detail(request, pk):
             'suggested_style': mood_style,
             'illu_quota_left': image_ai.quota_remaining(request.user),
             'illu_quota_max': image_ai.monthly_quota_limit(),
-            'musiques': list(entry.musiques.all()[:8]),
-            'musique_styles': MusiqueGeneree.Style.choices,
-            'music_quota_left': music_ai.quota_remaining(request.user),
-            'music_quota_max': music_ai.monthly_quota_limit(),
-            'music_hf': music_ai.hf_configured(),
             'image_ready': image_ai.image_gen_ready(),
         },
     )
@@ -524,11 +517,7 @@ def entry_media(request, pk, kind):
         handle = field.open('rb')
     except FileNotFoundError:
         raise Http404
-    from .safe_storage import sniff_content_type
-
-    header = handle.read(32)
-    handle.seek(0)
-    content_type = sniff_content_type(field.name, header)
+    content_type = mimetypes.guess_type(field.name)[0] or 'application/octet-stream'
     response = FileResponse(handle, content_type=content_type)
     response['Cache-Control'] = 'private, max-age=3600'
     return response
@@ -756,20 +745,7 @@ def ai_auto_tags(request):
 @_ai_json
 def ai_detect_mood(request):
     body = _json_body(request)
-    content = body.get('content', '') or ''
-    title = body.get('title', '') or ''
-    # Local d’abord (instantané) — LLM optionnel en secours
-    local = voice_ai.mood_from_text_local(f'{title}\n{content}'.strip())
-    if local.get('humeur'):
-        return JsonResponse(
-            {
-                'ok': True,
-                'humeur': local['humeur'],
-                'raison': local.get('raison') or '',
-                'source': 'local',
-            }
-        )
-    result = journal_ai.detecter_humeur(title=title, content=content)
+    result = journal_ai.detecter_humeur(title=body.get('title', ''), content=body.get('content', ''))
     return JsonResponse({'ok': True, **result})
 
 
@@ -807,23 +783,12 @@ def ai_transcribe_audio(request):
     import tempfile
     from pathlib import Path
 
-    original_name = Path(getattr(upload, 'name', '') or 'note.webm').name
-    suffix = Path(original_name).suffix.lower() or '.webm'
-    # Windows Controlled Folder Access bloque souvent .wav/.mp3 dans %TEMP%
-    disk_suffix = suffix if suffix not in {'.wav', '.mp3', '.m4a', '.mpeg'} else '.bin'
+    suffix = Path(getattr(upload, 'name', '') or 'note.webm').suffix or '.webm'
     try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=disk_suffix) as tmp:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
             for chunk in upload.chunks():
                 tmp.write(chunk)
             tmp_path = Path(tmp.name)
-        # Garder une extension lisible pour le MIME Groq
-        named = tmp_path.with_name(tmp_path.stem + (suffix if suffix != disk_suffix else disk_suffix))
-        if named != tmp_path:
-            try:
-                tmp_path.replace(named)
-                tmp_path = named
-            except OSError:
-                pass
         try:
             result = voice_ai.transcribe_best_effort(tmp_path)
         finally:
@@ -842,130 +807,22 @@ def ai_transcribe_audio(request):
             {'ok': False, 'error': 'Aucune parole détectée. Réessayez en parlant plus clairement.'},
             status=422,
         )
-    # Mode live : texte brut immédiat (pas de nettoyage LLM)
-    live_mode = str(request.POST.get('live') or request.GET.get('live') or '') in ('1', 'true', 'True')
-    want_sentiment = str(request.POST.get('sentiment') or '') in ('1', 'true', 'True')
+    # Nettoyage léger si LLM dispo (sinon texte Whisper brut complet)
     cleaned = text
-    if not live_mode and journal_ai.llm_configured():
+    if journal_ai.llm_configured():
         try:
             cleaned = voice_ai.nettoyer_transcription(text, result.get('language') or '')
         except journal_ai.AIUnavailable:
             cleaned = text
-
-    payload = {
-        'ok': True,
-        'text': cleaned or text,
-        'text_brut': text,
-        'language': result.get('language') or '',
-        'source': result.get('source') or '',
-    }
-
-    # Sentiment + humeur : local instantané (pas de LLM — trop lent / bloquant)
-    if want_sentiment and (cleaned or text):
-        body_text = (cleaned or text).strip()
-        mood = voice_ai.mood_from_text_local(body_text)
-        sentiment = voice_ai.sentiment_from_text_local(body_text)
-        payload['sentiment_voix'] = sentiment or {}
-        payload['humeur'] = (mood or {}).get('humeur') or ''
-        payload['humeur_raison'] = (mood or {}).get('raison') or (sentiment or {}).get('raison') or ''
-
-    return JsonResponse(payload)
-
-
-def _speaker_group_key(segment: dict, index: int) -> str:
-    """Clé de regroupement : même personne / même nom = une seule carte."""
-    pid = str(segment.get('personne_id') or '').strip()
-    if pid:
-        return f'p:{pid}'
-    name = (segment.get('speaker') or segment.get('display_name') or '').strip().lower()
-    if name and not name.startswith('locuteur') and not name.startswith('speaker'):
-        return f'n:{name}'
-    spk = str(segment.get('speaker_id') or segment.get('speaker') or index).strip().lower()
-    return f's:{spk}'
-
-
-def _enrich_diarisation(note: NoteVocale):
-    """Ajoute photo / compte, et combine les passages du même locuteur.
-
-    Si aucune diarisation API : crée une carte à partir de la transcription
-    pour que photo / nom soient toujours utilisables.
-    """
-    raw = list(note.diarisation or [])
-    if not raw:
-        text = (note.transcription_corrigee or note.transcription_brute or '').strip()
-        if text:
-            raw = [{'speaker': 'Locuteur 1', 'text': text, 'start': 0, 'end': 0}]
-    ids = [str(u.get('personne_id')) for u in raw if isinstance(u, dict) and u.get('personne_id')]
-    personnes = {}
-    if ids:
-        for p in Personne.objects.filter(pk__in=ids).select_related('compte'):
-            personnes[str(p.pk)] = p
-
-    enriched = []
-    for i, u in enumerate(raw):
-        if not isinstance(u, dict):
-            continue
-        item = dict(u)
-        item['index'] = i
-        pid = str(item.get('personne_id') or '')
-        p = personnes.get(pid)
-        if p:
-            # Nom / photo de la fiche Personne (prioritaires pour l’UI)
-            item['speaker'] = p.nom or item.get('speaker') or f'Locuteur {i + 1}'
-            item['display_name'] = p.nom or item.get('speaker') or f'Locuteur {i + 1}'
-            item['personne_id'] = str(p.pk)
-            bust = int(p.updated_at.timestamp()) if p.updated_at else 0
-            item['photo_url'] = (
-                f"{reverse('journal:personne_media', args=[p.pk])}?v={bust}" if p.photo else ''
-            )
-            if p.compte_id:
-                item['compte_id'] = str(p.compte_id)
-                item['compte_label'] = p.compte.get_username()
-            else:
-                item['compte_id'] = ''
-                item['compte_label'] = ''
-        else:
-            item['display_name'] = item.get('speaker') or f'Locuteur {i + 1}'
-            item['photo_url'] = item.get('photo_url') or ''
-            item['compte_id'] = item.get('compte_id') or ''
-            item['compte_label'] = item.get('compte_label') or ''
-        enriched.append(item)
-
-    # Fusion : plusieurs passages → une carte (textes combinés, 1 photo / 1 nom)
-    groups = {}
-    order = []
-    for item in enriched:
-        key = _speaker_group_key(item, item['index'])
-        if key not in groups:
-            groups[key] = {
-                **item,
-                'indices': [item['index']],
-                'texts': [item.get('text') or ''],
-            }
-            order.append(key)
-        else:
-            g = groups[key]
-            g['indices'].append(item['index'])
-            if item.get('text'):
-                g['texts'].append(item['text'])
-            # Préférer les infos les plus riches
-            if item.get('photo_url') and not g.get('photo_url'):
-                g['photo_url'] = item['photo_url']
-            if item.get('personne_id') and not g.get('personne_id'):
-                g['personne_id'] = item['personne_id']
-                g['display_name'] = item.get('display_name') or g['display_name']
-                g['compte_id'] = item.get('compte_id') or g.get('compte_id') or ''
-                g['compte_label'] = item.get('compte_label') or g.get('compte_label') or ''
-
-    out = []
-    for key in order:
-        g = groups[key]
-        texts = [t.strip() for t in g.pop('texts', []) if (t or '').strip()]
-        g['text'] = '\n\n'.join(texts)
-        g['passages'] = len(g['indices'])
-        g['index'] = g['indices'][0]
-        out.append(g)
-    return out
+    return JsonResponse(
+        {
+            'ok': True,
+            'text': cleaned or text,
+            'text_brut': text,
+            'language': result.get('language') or '',
+            'source': result.get('source') or '',
+        }
+    )
 
 
 def _note_payload(note: NoteVocale):
@@ -979,7 +836,7 @@ def _note_payload(note: NoteVocale):
         'transcription_brute': note.transcription_brute,
         'transcription_corrigee': note.transcription_corrigee,
         'resume': note.resume,
-        'diarisation': _enrich_diarisation(note),
+        'diarisation': note.diarisation or [],
         'sentiment_voix': sentiment,
         'erreur': note.erreur,
         'est_prete': note.est_prete,
@@ -1040,179 +897,6 @@ def note_vocale_save_text(request, pk):
     return JsonResponse({'ok': True, 'note': _note_payload(note)})
 
 
-@member_required
-@require_POST
-def note_vocale_speaker_update(request, pk):
-    """Renommer un locuteur, photo, lier une Personne / un compte."""
-    from django.contrib.auth import get_user_model
-
-    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
-    try:
-        note = entry.note_vocale
-    except NoteVocale.DoesNotExist:
-        return JsonResponse({'ok': False, 'error': 'Pas de note vocale.'}, status=404)
-
-    diar = list(note.diarisation or [])
-    # Pas de diarisation API : créer un segment depuis la transcription
-    if not diar:
-        text = (note.transcription_corrigee or note.transcription_brute or '').strip()
-        diar = [{'speaker': 'Locuteur 1', 'text': text, 'start': 0, 'end': 0}]
-    # indices = tous les passages combinés d’un même locuteur
-    indices = []
-    raw_indices = (request.POST.get('indices') or '').strip()
-    if raw_indices:
-        for part in raw_indices.split(','):
-            part = part.strip()
-            if not part:
-                continue
-            try:
-                indices.append(int(part))
-            except ValueError:
-                pass
-    if not indices:
-        try:
-            indices = [int(request.POST.get('index', -1))]
-        except (TypeError, ValueError):
-            indices = [-1]
-    indices = [i for i in indices if 0 <= i < len(diar)]
-    if not indices:
-        return JsonResponse({'ok': False, 'error': 'Locuteur introuvable.'}, status=400)
-
-    name = (request.POST.get('name') or '').strip()[:120]
-    personne_id = (request.POST.get('personne_id') or '').strip()
-    compte_id = (request.POST.get('compte_id') or '').strip()
-    photo = request.FILES.get('photo')
-
-    personne = None
-    if personne_id:
-        personne = get_object_or_404(Personne, pk=personne_id, author=request.user)
-    elif name:
-        personne = Personne.objects.filter(author=request.user, nom__iexact=name).first()
-        if not personne:
-            personne = Personne(author=request.user, nom=name)
-            personne.save()
-
-    if personne:
-        if name and personne.nom != name:
-            personne.nom = name
-        if compte_id:
-            User = get_user_model()
-            compte = get_object_or_404(User, pk=compte_id, is_active=True)
-            if str(compte.pk) == str(request.user.pk):
-                return JsonResponse({'ok': False, 'error': 'Choisissez un autre compte que le vôtre.'}, status=400)
-            personne.compte = compte
-        elif 'compte_id' in request.POST and not compte_id:
-            personne.compte = None
-        try:
-            personne.save()
-        except Exception as exc:
-            return JsonResponse({'ok': False, 'error': f'Enregistrement impossible : {exc}'}, status=500)
-
-        if photo:
-            import uuid
-
-            from django.core.files.base import ContentFile
-
-            safe_name = f'{uuid.uuid4().hex}.pic'
-            try:
-                data = photo.read()
-                personne.photo.save(safe_name, ContentFile(data), save=True)
-            except OSError as exc:
-                return JsonResponse(
-                    {
-                        'ok': False,
-                        'error': (
-                            'Impossible d’enregistrer la photo. '
-                            'Redémarrez le serveur Django (MEDIA bascule hors Desktop). '
-                            f'Détail : {exc}'
-                        ),
-                    },
-                    status=503,
-                )
-            except Exception as exc:
-                return JsonResponse({'ok': False, 'error': f'Photo non enregistrée : {exc}'}, status=500)
-
-        for i in indices:
-            diar[i]['personne_id'] = str(personne.pk)
-            diar[i]['speaker'] = personne.nom
-    elif name:
-        for i in indices:
-            diar[i]['speaker'] = name
-
-    note.diarisation = diar
-    note.save(update_fields=['diarisation', 'updated_at'])
-    return JsonResponse({'ok': True, 'note': _note_payload(note)})
-
-
-@member_required
-@require_POST
-def note_vocale_speaker_tag(request, pk):
-    """Envoie le passage du locuteur en notification sur le compte lié."""
-    from .services import NotificationService
-
-    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
-    try:
-        note = entry.note_vocale
-    except NoteVocale.DoesNotExist:
-        return JsonResponse({'ok': False, 'error': 'Pas de note vocale.'}, status=404)
-
-    body = _json_body(request)
-    diar = list(note.diarisation or [])
-    indices = []
-    for part in body.get('indices') or []:
-        try:
-            indices.append(int(part))
-        except (TypeError, ValueError):
-            pass
-    if not indices:
-        try:
-            indices = [int(body.get('index', -1))]
-        except (TypeError, ValueError):
-            indices = [-1]
-    indices = [i for i in indices if 0 <= i < len(diar)]
-    if not indices:
-        return JsonResponse({'ok': False, 'error': 'Locuteur introuvable.'}, status=400)
-
-    item = diar[indices[0]]
-    pid = item.get('personne_id')
-    if not pid:
-        return JsonResponse(
-            {'ok': False, 'error': 'Associez d’abord une personne / un compte à ce locuteur.'},
-            status=400,
-        )
-    personne = get_object_or_404(Personne, pk=pid, author=request.user)
-    if not personne.compte_id:
-        return JsonResponse(
-            {'ok': False, 'error': 'Cette personne n’a pas de compte EspritHub lié.'},
-            status=400,
-        )
-    parts = [(diar[i].get('text') or '').strip() for i in indices]
-    excerpt = '\n'.join(p for p in parts if p)
-    if len(excerpt) > 280:
-        excerpt = excerpt[:277] + '…'
-    who = request.user.get_full_name() or request.user.username
-    msg = f'{who} vous a tagué dans « {entry.title} » : {excerpt or "(passage vocal)"}'
-    NotificationService.envoyer(personne.compte, Notification.Type.VOCALE, msg)
-    return JsonResponse({'ok': True, 'sent_to': personne.compte.get_username()})
-
-
-@member_required
-def personne_media(request, pk):
-    personne = get_object_or_404(Personne, pk=pk, author=request.user)
-    if not personne.photo:
-        raise Http404
-    from .safe_storage import sniff_content_type
-
-    handle = personne.photo.open('rb')
-    header = handle.read(32)
-    handle.seek(0)
-    return FileResponse(
-        handle,
-        as_attachment=False,
-        content_type=sniff_content_type(personne.photo.name, header),
-    )
-
-
 def _illu_payload(illu: ImageGeneree, request=None):
     url = ''
     if illu.image and illu.statut == ImageGeneree.Statut.TERMINEE:
@@ -1250,20 +934,24 @@ def illustrations_gallery(request):
     )
 
 
+def _illu_content_type(illu: ImageGeneree) -> str:
+    name = (getattr(illu.image, 'name', '') or '').lower()
+    if name.endswith('.webp'):
+        return 'image/webp'
+    if name.endswith('.jpg') or name.endswith('.jpeg'):
+        return 'image/jpeg'
+    return 'image/png'
+
+
 @member_required
 def illustration_media(request, pk):
     illu = get_object_or_404(ImageGeneree, pk=pk, entree__author=request.user)
     if not illu.image:
         raise Http404
-    from .safe_storage import sniff_content_type
-
     try:
-        handle = illu.image.open('rb')
+        return FileResponse(illu.image.open('rb'), content_type=_illu_content_type(illu))
     except FileNotFoundError as exc:
         raise Http404 from exc
-    header = handle.read(32)
-    handle.seek(0)
-    return FileResponse(handle, content_type=sniff_content_type(illu.image.name, header))
 
 
 @member_required
@@ -1351,6 +1039,515 @@ def illustration_status(request, pk):
     return JsonResponse({'ok': True, 'illustration': _illu_payload(illu, request)})
 
 
+@member_required
+@require_POST
+def illustration_set_main(request, pk):
+    illu = get_object_or_404(ImageGeneree, pk=pk, entree__author=request.user)
+    if illu.statut != ImageGeneree.Statut.TERMINEE or not illu.image:
+        return JsonResponse({'ok': False, 'error': 'Illustration pas prête.'}, status=400)
+    ImageGeneree.objects.filter(entree=illu.entree, est_principale=True).update(est_principale=False)
+    illu.est_principale = True
+    illu.save(update_fields=['est_principale', 'updated_at'])
+    return JsonResponse({'ok': True, 'illustration': _illu_payload(illu, request)})
+
+
+@member_required
+def illustration_download(request, pk):
+    illu = get_object_or_404(ImageGeneree, pk=pk, entree__author=request.user)
+    if not illu.image:
+        raise Http404
+    name = (getattr(illu.image, 'name', '') or '').lower()
+    ext = 'webp' if name.endswith('.webp') else 'jpg' if name.endswith(('.jpg', '.jpeg')) else 'png'
+    try:
+        return FileResponse(
+            illu.image.open('rb'),
+            as_attachment=True,
+            filename=f'illustration-{illu.pk}.{ext}',
+        )
+    except FileNotFoundError as exc:
+        raise Http404 from exc
+
+
+# --- Module 3 : Résumés (génération locale, sans LLM) ---
+
+
+def _resume_analyse(resume: Resume):
+    try:
+        return resume.analyse
+    except AnalyseEmotion.DoesNotExist:
+        return None
+
+
+@member_required
+def resume_list(request):
+    qs = Resume.objects.filter(author=request.user).select_related('analyse')
+    type_filter = request.GET.get('type', '')
+    if type_filter in dict(Resume.Type.choices):
+        qs = qs.filter(type=type_filter)
+    page_obj = Paginator(qs, 12).get_page(request.GET.get('page'))
+    chart = resume_service.mood_chart_series(request.user, days=30)
+    chart_max = max((p['score'] or 0) for p in chart) or 100
+
+    # Axe 1 : Tendances et Corrélations calculées avec pandas
+    trends = resume_service.calculate_mood_trends(request.user, days=30)
+    correlations = resume_service.calculate_mood_correlations(request.user)
+
+    # Axe 2 : Garde-fous de sécurité & Rappel d'introspection
+    safety_alert = SafetyService.check_user_safety(request.user)
+    SafetyService.check_inactivity_and_notify(request.user)
+
+    available_entries = (
+        EntreeJournal.objects.filter(author=request.user)
+        .order_by('-entry_date', '-created_at')
+    )
+
+    return render(
+        request,
+        'front/resume_list.html',
+        {
+            'page_obj': page_obj,
+            'type_filter': type_filter,
+            'resume_types': Resume.Type.choices,
+            'mood_chart': chart,
+            'mood_chart_max': chart_max,
+            'trends': trends,
+            'correlations': correlations,
+            'safety_alert': safety_alert,
+            'available_entries': available_entries,
+        },
+    )
+
+
+@member_required
+def resume_detail(request, pk):
+    resume = get_object_or_404(Resume.objects.select_related('analyse'), pk=pk, author=request.user)
+    analyse = _resume_analyse(resume)
+    mood_label = ''
+    if analyse and analyse.emotion_principale:
+        mood_label = dict(EntreeJournal.Mood.choices).get(
+            analyse.emotion_principale, analyse.emotion_principale
+        )
+    breakdown = (analyse.details or {}).get('breakdown', []) if analyse else []
+    return render(
+        request,
+        'front/resume_detail.html',
+        {
+            'resume': resume,
+            'analyse': analyse,
+            'mood_label': mood_label,
+            'breakdown': breakdown,
+            'mood_colors': MOOD_COLORS,
+        },
+    )
+
+
+@member_required
+def resume_edit(request, pk):
+    resume = get_object_or_404(Resume, pk=pk, author=request.user)
+    if request.method == 'POST':
+        form = ResumeEditForm(request.POST, instance=resume)
+        if form.is_valid():
+            obj = form.save(commit=False)
+            obj.modifie_manuellement = True
+            obj.save()
+            messages.success(request, 'Résumé mis à jour.')
+            return redirect(obj)
+    else:
+        form = ResumeEditForm(instance=resume)
+    return render(request, 'front/resume_form.html', {'resume': resume, 'form': form})
+
+
+@member_required
+@require_POST
+def resume_generate(request):
+    resume_type = (request.POST.get('type') or Resume.Type.JOUR).strip()
+    if resume_type not in dict(Resume.Type.choices):
+        resume_type = Resume.Type.JOUR
+    ref_raw = (request.POST.get('ref') or '').strip()
+    ref = None
+    if ref_raw:
+        try:
+            ref = date.fromisoformat(ref_raw)
+        except ValueError:
+            ref = None
+    # Vérifier que l'utilisateur a bien des notes sur cette période
+    start, end = resume_service.period_bounds(resume_type, ref)
+    if not resume_service.entries_for_period(request.user, start, end).exists():
+        if resume_type == Resume.Type.JOUR and ref:
+            msg = f"Vous n'avez écrit aucune note le {ref.strftime('%d/%m/%Y')}."
+        else:
+            msg = "Aucune note trouvée sur cette période. Choisissez une date où vous avez écrit."
+        messages.warning(request, msg)
+        return redirect('journal:resume_list')
+
+    try:
+        ton = (request.POST.get('ton') or 'neutre').strip()
+        resume = resume_service.generate_resume(request.user, resume_type, ref=ref, ton=ton, notify=True)
+        messages.success(request, f'Résumé {resume.get_type_display().lower()} prêt.')
+        return redirect(resume)
+    except Exception as exc:
+        messages.error(request, f'Génération impossible : {exc}')
+        return redirect('journal:resume_list')
+
+
+@member_required
+@require_POST
+def resume_regenerate(request, pk):
+    resume = get_object_or_404(Resume, pk=pk, author=request.user)
+    try:
+        resume = resume_service.regenerate_resume(resume, notify=True)
+        messages.success(request, 'Résumé régénéré (version locale).')
+        return redirect(resume)
+    except Exception as exc:
+        messages.error(request, f'Régénération impossible : {exc}')
+        return redirect(resume)
+
+
+@member_required
+@require_POST
+def resume_delete(request, pk):
+    resume = get_object_or_404(Resume, pk=pk, author=request.user)
+    resume.delete()
+    messages.success(request, 'Résumé supprimé.')
+    return redirect('journal:resume_list')
+
+
+# --- Module 5 : Photos & personnes (sans IA / face_recognition) ---
+
+
+@member_required
+def photo_hub(request):
+    """Tableau Module 5 : photos indexées, personnes, albums."""
+    synced = photo_service.sync_photos_from_entries(request.user)
+    photos = Photo.objects.filter(author=request.user).select_related('entree', 'album')
+    personnes = Personne.objects.filter(author=request.user)
+    albums = Album.objects.filter(author=request.user)
+    page_obj = Paginator(photos, 18).get_page(request.GET.get('page'))
+    return render(
+        request,
+        'front/photo_hub.html',
+        {
+            'page_obj': page_obj,
+            'photo_count': photos.count(),
+            'personne_count': personnes.count(),
+            'album_count': albums.count(),
+            'personnes': personnes[:8],
+            'albums': albums[:8],
+            'synced': synced,
+            'upload_form': PhotoUploadForm(request.user),
+        },
+    )
+
+
+@member_required
+@require_POST
+def photo_upload(request):
+    form = PhotoUploadForm(request.user, request.POST, request.FILES)
+    if form.is_valid():
+        photo = form.save(commit=False)
+        photo.author = request.user
+        photo.source = 'upload'
+        if not photo.titre and photo.image:
+            photo.titre = photo.image.name.rsplit('/', 1)[-1]
+        photo.save()
+        messages.success(request, 'Photo ajoutée.')
+        return redirect(photo)
+    messages.error(request, 'Upload impossible — vérifiez le fichier.')
+    return redirect('journal:photo_hub')
+
+
+@member_required
+def photo_detail(request, pk):
+    photo = get_object_or_404(
+        Photo.objects.select_related('entree', 'album').prefetch_related('visages__personne'),
+        pk=pk,
+        author=request.user,
+    )
+    album_form = PhotoAlbumForm(request.user, instance=photo)
+    visage_form = VisageManuelForm(request.user)
+    personnes = Personne.objects.filter(author=request.user)
+    return render(
+        request,
+        'front/photo_detail.html',
+        {
+            'photo': photo,
+            'album_form': album_form,
+            'visage_form': visage_form,
+            'personnes': personnes,
+            'visages': photo.visages.select_related('personne'),
+        },
+    )
+
+
+@member_required
+def photo_media(request, pk):
+    photo = get_object_or_404(Photo.objects.select_related('entree'), pk=pk, author=request.user)
+    field = photo.resolve_file()
+    if not field:
+        raise Http404
+    try:
+        handle = field.open('rb')
+    except FileNotFoundError as exc:
+        raise Http404 from exc
+    content_type = mimetypes.guess_type(field.name)[0] or 'application/octet-stream'
+    return FileResponse(handle, content_type=content_type)
+
+
+@member_required
+@require_POST
+def photo_update_meta(request, pk):
+    photo = get_object_or_404(Photo, pk=pk, author=request.user)
+    form = PhotoAlbumForm(request.user, request.POST, instance=photo)
+    if form.is_valid():
+        form.save()
+        messages.success(request, 'Photo mise à jour.')
+    return redirect(photo)
+
+
+@member_required
+@require_POST
+def photo_detect(request, pk):
+    photo = get_object_or_404(Photo, pk=pk, author=request.user)
+    try:
+        photo_service.detect_faces(photo, notify=True)
+        messages.info(request, 'Détection locale terminée (sans IA — 0 visage auto).')
+    except Exception as exc:
+        messages.error(request, f'Détection impossible : {exc}')
+    return redirect(photo)
+
+
+@member_required
+@require_POST
+def photo_add_face(request, pk):
+    photo = get_object_or_404(Photo, pk=pk, author=request.user)
+    form = VisageManuelForm(request.user, request.POST)
+    if form.is_valid():
+        photo_service.add_manual_face(
+            photo,
+            personne=form.cleaned_data.get('personne'),
+            x=form.cleaned_data['x'],
+            y=form.cleaned_data['y'],
+            largeur=form.cleaned_data['largeur'],
+            hauteur=form.cleaned_data['hauteur'],
+        )
+        messages.success(request, 'Visage ajouté manuellement.')
+    else:
+        messages.error(request, 'Formulaire visage invalide.')
+    return redirect(photo)
+
+
+@member_required
+@require_POST
+def visage_assign(request, pk):
+    visage = get_object_or_404(VisageDetecte.objects.select_related('photo'), pk=pk, photo__author=request.user)
+    personne_id = (request.POST.get('personne') or '').strip()
+    if personne_id:
+        personne = get_object_or_404(Personne, pk=personne_id, author=request.user)
+        photo_service.assign_personne(visage, personne)
+    else:
+        photo_service.assign_personne(visage, None)
+    messages.success(request, 'Personne associée.')
+    return redirect(visage.photo)
+
+
+@member_required
+@require_POST
+def visage_delete(request, pk):
+    visage = get_object_or_404(VisageDetecte.objects.select_related('photo'), pk=pk, photo__author=request.user)
+    photo = visage.photo
+    visage.delete()
+    messages.success(request, 'Visage retiré.')
+    return redirect(photo)
+
+
+@member_required
+@require_POST
+def photo_delete(request, pk):
+    photo = get_object_or_404(Photo, pk=pk, author=request.user)
+    if photo.image:
+        photo.image.delete(save=False)
+    photo.delete()
+    messages.success(request, 'Photo retirée de l’index.')
+    return redirect('journal:photo_hub')
+
+
+@member_required
+def personne_list(request):
+    personnes = Personne.objects.filter(author=request.user)
+    return render(
+        request,
+        'front/personne_list.html',
+        {'personnes': personnes, 'form': PersonneForm()},
+    )
+
+
+@member_required
+@require_POST
+def personne_create(request):
+    form = PersonneForm(request.POST)
+    if form.is_valid():
+        obj = form.save(commit=False)
+        obj.author = request.user
+        obj.save()
+        messages.success(request, f'Personne « {obj.nom} » créée.')
+        return redirect(obj)
+    messages.error(request, 'Nom invalide.')
+    return redirect('journal:personne_list')
+
+
+@member_required
+def personne_detail(request, pk):
+    personne = get_object_or_404(Personne, pk=pk, author=request.user)
+    visages = personne.visages.select_related('photo').order_by('-created_at')
+    photos = Photo.objects.filter(author=request.user, visages__personne=personne).distinct()
+    if request.method == 'POST':
+        form = PersonneForm(request.POST, instance=personne)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Personne mise à jour.')
+            return redirect(personne)
+    else:
+        form = PersonneForm(instance=personne)
+    return render(
+        request,
+        'front/personne_detail.html',
+        {'personne': personne, 'form': form, 'visages': visages, 'photos': photos},
+    )
+
+
+@member_required
+@require_POST
+def personne_delete(request, pk):
+    personne = get_object_or_404(Personne, pk=pk, author=request.user)
+    personne.delete()
+    messages.success(request, 'Personne supprimée.')
+    return redirect('journal:personne_list')
+
+
+@member_required
+def album_list(request):
+    albums = Album.objects.filter(author=request.user)
+    return render(request, 'front/album_list.html', {'albums': albums, 'form': AlbumForm()})
+
+
+@member_required
+@require_POST
+def album_create(request):
+    form = AlbumForm(request.POST)
+    if form.is_valid():
+        obj = form.save(commit=False)
+        obj.author = request.user
+        obj.save()
+        messages.success(request, f'Album « {obj.titre} » créé.')
+        return redirect(obj)
+    messages.error(request, 'Titre invalide.')
+    return redirect('journal:album_list')
+
+
+@member_required
+def album_detail(request, pk):
+    album = get_object_or_404(Album, pk=pk, author=request.user)
+    photos = album.photos.select_related('entree').all()
+    if request.method == 'POST':
+        form = AlbumForm(request.POST, instance=album)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Album mis à jour.')
+            return redirect(album)
+    else:
+        form = AlbumForm(instance=album)
+    return render(
+        request,
+        'front/album_detail.html',
+        {'album': album, 'form': form, 'photos': photos},
+    )
+
+
+@member_required
+@require_POST
+def album_delete(request, pk):
+    album = get_object_or_404(Album, pk=pk, author=request.user)
+    album.delete()
+    messages.success(request, 'Album supprimé.')
+    return redirect('journal:album_list')
+
+
+@member_required
+@require_POST
+def ai_suggest_title(request):
+    """Axe 3 : Suggère un titre court via IA ou extraction locale."""
+    body = _json_body(request)
+    content = body.get('content') or request.POST.get('content') or ''
+    title = journal_ai.suggerer_titre(content=content)
+    return JsonResponse({'ok': True, 'title': title})
+
+
+@member_required
+@require_POST
+def ai_extract_intentions(request):
+    """Axe 3 : Extrait les intentions / objectifs détectés dans une entrée."""
+    body = _json_body(request)
+    content = body.get('content') or request.POST.get('content') or ''
+    intentions = journal_ai.extraire_intentions(content=content)
+    return JsonResponse({'ok': True, 'intentions': intentions})
+
+
+@member_required
+@require_POST
+def reminder_create_from_intention(request):
+    """Axe 3 : Crée automatiquement un rappel concret à partir d'une intention."""
+    body = _json_body(request)
+    title = (body.get('title') or request.POST.get('title') or '').strip()
+    note = (body.get('note') or request.POST.get('note') or '').strip()
+    if not title:
+        return JsonResponse({'ok': False, 'error': 'Titre requis.'}, status=400)
+    
+    # Échéance par défaut : demain matin 09:00
+    demain = timezone.localdate() + timedelta(days=1)
+    remind_at = timezone.make_aware(timezone.datetime.combine(demain, timezone.datetime.min.time().replace(hour=9)))
+    reminder = Reminder.objects.create(
+        owner=request.user,
+        title=title,
+        note=note,
+        remind_at=remind_at,
+    )
+    return JsonResponse({'ok': True, 'reminder_id': str(reminder.pk), 'title': reminder.title})
+
+
+@member_required
+def resume_pdf(request, pk):
+    """Axe 6 — Téléchargement du résumé au format PDF Livre Souvenir."""
+    resume = get_object_or_404(Resume, pk=pk, author=request.user)
+    pdf_buffer = pdf_service.generate_livre_souvenir_pdf(resume)
+    clean_label = resume.periode_label.replace('/', '-').replace(' ', '_')
+    filename = f"Livre_Souvenir_{clean_label}.pdf"
+    return FileResponse(pdf_buffer, as_attachment=True, filename=filename, content_type='application/pdf')
+
+
+@member_required
+@require_POST
+def resume_translate(request, pk):
+    """Axe 6 — Traduction multilingue du résumé en Arabe ou Anglais."""
+    resume = get_object_or_404(Resume, pk=pk, author=request.user)
+    body = _json_body(request)
+    langue = (body.get('langue') or request.POST.get('langue') or 'ar').strip().lower()
+    if langue not in ['ar', 'en', 'fr']:
+        langue = 'ar'
+
+    if langue == 'fr':
+        return JsonResponse({'ok': True, 'traduction': resume.contenu, 'langue': 'fr'})
+
+    trads = resume.traductions or {}
+    if langue in trads and trads[langue]:
+        return JsonResponse({'ok': True, 'traduction': trads[langue], 'langue': langue})
+
+    traduction = journal_ai.traduire_texte(resume.contenu, target_lang=langue)
+    trads[langue] = traduction
+    resume.traductions = trads
+    resume.save(update_fields=['traductions'])
+    return JsonResponse({'ok': True, 'traduction': traduction, 'langue': langue})
+
+# --- Module Amin: voix/beat, meteo, assistant ---
 def _musique_payload(m: MusiqueGeneree, entry=None):
     url = ''
     if m.audio and m.statut == MusiqueGeneree.Statut.TERMINEE:
@@ -1472,519 +1669,7 @@ def musique_media(request, pk):
 
 @member_required
 @require_POST
-def illustration_set_main(request, pk):
-    illu = get_object_or_404(ImageGeneree, pk=pk, entree__author=request.user)
-    if illu.statut != ImageGeneree.Statut.TERMINEE or not illu.image:
-        return JsonResponse({'ok': False, 'error': 'Illustration pas prête.'}, status=400)
-    ImageGeneree.objects.filter(entree=illu.entree, est_principale=True).update(est_principale=False)
-    illu.est_principale = True
-    illu.save(update_fields=['est_principale', 'updated_at'])
-    return JsonResponse({'ok': True, 'illustration': _illu_payload(illu, request)})
 
-
-@member_required
-def illustration_download(request, pk):
-    illu = get_object_or_404(ImageGeneree, pk=pk, entree__author=request.user)
-    if not illu.image:
-        raise Http404
-    name = (getattr(illu.image, 'name', '') or '').lower()
-    ext = 'webp' if name.endswith('.webp') else 'jpg' if name.endswith(('.jpg', '.jpeg')) else 'png'
-    try:
-        return FileResponse(
-            illu.image.open('rb'),
-            as_attachment=True,
-            filename=f'illustration-{illu.pk}.{ext}',
-        )
-    except FileNotFoundError as exc:
-        raise Http404 from exc
-
-
-# --- Module 3 : Résumés (génération locale, sans LLM) ---
-
-
-def _resume_analyse(resume: Resume):
-    try:
-        return resume.analyse
-    except AnalyseEmotion.DoesNotExist:
-        return None
-
-
-@member_required
-def resume_list(request):
-    qs = Resume.objects.filter(author=request.user).select_related('analyse')
-    type_filter = request.GET.get('type', '')
-    if type_filter in dict(Resume.Type.choices):
-        qs = qs.filter(type=type_filter)
-    page_obj = Paginator(qs, 12).get_page(request.GET.get('page'))
-    chart = resume_service.mood_chart_series(request.user, days=30)
-    chart_max = max((p['score'] or 0) for p in chart) or 100
-    trends = resume_service.calculate_mood_trends(request.user, days=30)
-    correlations = resume_service.calculate_mood_correlations(request.user)
-    safety_alert = SafetyService.check_user_safety(request.user)
-    SafetyService.check_inactivity_and_notify(request.user)
-    available_entries = (
-        EntreeJournal.objects.filter(author=request.user).order_by('-entry_date', '-created_at')
-    )
-    return render(
-        request,
-        'front/resume_list.html',
-        {
-            'page_obj': page_obj,
-            'type_filter': type_filter,
-            'resume_types': Resume.Type.choices,
-            'mood_chart': chart,
-            'mood_chart_max': chart_max,
-            'trends': trends,
-            'correlations': correlations,
-            'safety_alert': safety_alert,
-            'available_entries': available_entries,
-        },
-    )
-
-
-@member_required
-def resume_detail(request, pk):
-    resume = get_object_or_404(Resume.objects.select_related('analyse'), pk=pk, author=request.user)
-    analyse = _resume_analyse(resume)
-    mood_label = ''
-    if analyse and analyse.emotion_principale:
-        mood_label = dict(EntreeJournal.Mood.choices).get(
-            analyse.emotion_principale, analyse.emotion_principale
-        )
-    breakdown = (analyse.details or {}).get('breakdown', []) if analyse else []
-    return render(
-        request,
-        'front/resume_detail.html',
-        {
-            'resume': resume,
-            'analyse': analyse,
-            'mood_label': mood_label,
-            'breakdown': breakdown,
-            'mood_colors': MOOD_COLORS,
-        },
-    )
-
-
-@member_required
-def resume_edit(request, pk):
-    resume = get_object_or_404(Resume, pk=pk, author=request.user)
-    if request.method == 'POST':
-        form = ResumeEditForm(request.POST, instance=resume)
-        if form.is_valid():
-            obj = form.save(commit=False)
-            obj.modifie_manuellement = True
-            obj.save()
-            messages.success(request, 'Résumé mis à jour.')
-            return redirect(obj)
-    else:
-        form = ResumeEditForm(instance=resume)
-    return render(request, 'front/resume_form.html', {'resume': resume, 'form': form})
-
-
-@member_required
-@require_POST
-def resume_generate(request):
-    resume_type = (request.POST.get('type') or Resume.Type.JOUR).strip()
-    if resume_type not in dict(Resume.Type.choices):
-        resume_type = Resume.Type.JOUR
-    ref_raw = (request.POST.get('ref') or '').strip()
-    ref = None
-    if ref_raw:
-        try:
-            ref = date.fromisoformat(ref_raw)
-        except ValueError:
-            ref = None
-    start, end = resume_service.period_bounds(resume_type, ref)
-    if not resume_service.entries_for_period(request.user, start, end).exists():
-        if resume_type == Resume.Type.JOUR and ref:
-            msg = f"Vous n'avez écrit aucune note le {ref.strftime('%d/%m/%Y')}."
-        else:
-            msg = "Aucune note trouvée sur cette période. Choisissez une date où vous avez écrit."
-        messages.warning(request, msg)
-        return redirect('journal:resume_list')
-    try:
-        ton = (request.POST.get('ton') or 'neutre').strip()
-        resume = resume_service.generate_resume(
-            request.user, resume_type, ref=ref, ton=ton, notify=True
-        )
-        messages.success(request, f'Résumé {resume.get_type_display().lower()} prêt.')
-        return redirect(resume)
-    except Exception as exc:
-        messages.error(request, f'Génération impossible : {exc}')
-        return redirect('journal:resume_list')
-
-
-@member_required
-@require_POST
-def resume_regenerate(request, pk):
-    resume = get_object_or_404(Resume, pk=pk, author=request.user)
-    try:
-        resume = resume_service.regenerate_resume(resume, notify=True)
-        messages.success(request, 'Résumé régénéré.')
-        return redirect(resume)
-    except Exception as exc:
-        messages.error(request, f'Régénération impossible : {exc}')
-        return redirect(resume)
-
-
-@member_required
-@require_POST
-def resume_delete(request, pk):
-    resume = get_object_or_404(Resume, pk=pk, author=request.user)
-    resume.delete()
-    messages.success(request, 'Résumé supprimé.')
-    return redirect('journal:resume_list')
-
-
-@member_required
-def resume_pdf(request, pk):
-    """Axe 6 — PDF Livre Souvenir (Module 3 Ons)."""
-    resume = get_object_or_404(Resume, pk=pk, author=request.user)
-    pdf_buffer = pdf_service.generate_livre_souvenir_pdf(resume)
-    clean_label = resume.periode_label.replace('/', '-').replace(' ', '_')
-    filename = f'Livre_Souvenir_{clean_label}.pdf'
-    return FileResponse(
-        pdf_buffer, as_attachment=True, filename=filename, content_type='application/pdf'
-    )
-
-
-@member_required
-@require_POST
-def resume_translate(request, pk):
-    """Axe 6 — Traduction AR / EN du résumé (Module 3 Ons)."""
-    resume = get_object_or_404(Resume, pk=pk, author=request.user)
-    body = _json_body(request)
-    langue = (body.get('langue') or request.POST.get('langue') or 'ar').strip().lower()
-    if langue not in ['ar', 'en', 'fr']:
-        langue = 'ar'
-    if langue == 'fr':
-        return JsonResponse({'ok': True, 'traduction': resume.contenu, 'langue': 'fr'})
-    trads = resume.traductions or {}
-    if langue in trads and trads[langue]:
-        return JsonResponse({'ok': True, 'traduction': trads[langue], 'langue': langue})
-    traduction = journal_ai.traduire_texte(resume.contenu, target_lang=langue)
-    trads[langue] = traduction
-    resume.traductions = trads
-    resume.save(update_fields=['traductions'])
-    return JsonResponse({'ok': True, 'traduction': traduction, 'langue': langue})
-
-
-# --- Module 5 : Photos & personnes (sans IA / face_recognition) ---
-
-
-@member_required
-def photo_hub(request):
-    """Tableau Module 5 : photos indexées, personnes, albums."""
-    synced = photo_service.sync_photos_from_entries(request.user)
-    photos = Photo.objects.filter(author=request.user).select_related('entree', 'album')
-    personnes = Personne.objects.filter(author=request.user)
-    albums = Album.objects.filter(author=request.user)
-    page_obj = Paginator(photos, 18).get_page(request.GET.get('page'))
-    return render(
-        request,
-        'front/photo_hub.html',
-        {
-            'page_obj': page_obj,
-            'photo_count': photos.count(),
-            'personne_count': personnes.count(),
-            'album_count': albums.count(),
-            'personnes': personnes[:8],
-            'albums': albums[:8],
-            'synced': synced,
-            'upload_form': PhotoUploadForm(request.user),
-            'opencv_ready': photo_service.opencv_available(),
-        },
-    )
-
-
-@member_required
-@require_POST
-def photo_upload(request):
-    import base64, uuid
-    from django.core.files.base import ContentFile
-
-    # Cas caméra : image envoyée en base64
-    b64 = request.POST.get('image_base64', '').strip()
-    if b64:
-        try:
-            header, data = b64.split(',', 1)
-            image_data = base64.b64decode(data)
-            filename = f'{uuid.uuid4().hex}.jpg'
-            photo = Photo(author=request.user, source='camera',
-                          titre=filename,
-                          statut_detection=Photo.StatutDetection.EN_ATTENTE)
-            photo.image.save(filename, ContentFile(image_data), save=True)
-            messages.success(request, 'Photo capturée et ajoutée.')
-            return redirect(photo)
-        except Exception as exc:
-            messages.error(request, f'Erreur capture caméra : {exc}')
-            return redirect('journal:photo_hub')
-
-    # Cas upload fichier classique
-    form = PhotoUploadForm(request.user, request.POST, request.FILES)
-    if form.is_valid():
-        photo = form.save(commit=False)
-        photo.author = request.user
-        photo.source = 'upload'
-        if not photo.titre and photo.image:
-            photo.titre = photo.image.name.rsplit('/', 1)[-1]
-        photo.save()
-        messages.success(request, 'Photo ajoutée.')
-        return redirect(photo)
-    messages.error(request, 'Upload impossible — vérifiez le fichier.')
-    return redirect('journal:photo_hub')
-
-
-@member_required
-def photo_detail(request, pk):
-    photo = get_object_or_404(
-        Photo.objects.select_related('entree', 'album').prefetch_related('visages__personne'),
-        pk=pk,
-        author=request.user,
-    )
-    album_form = PhotoAlbumForm(request.user, instance=photo)
-    visage_form = VisageManuelForm(request.user)
-    personnes = Personne.objects.filter(author=request.user)
-    return render(
-        request,
-        'front/photo_detail.html',
-        {
-            'photo': photo,
-            'album_form': album_form,
-            'visage_form': visage_form,
-            'personnes': personnes,
-            'visages': photo.visages.select_related('personne'),
-            'opencv_ready': photo_service.opencv_available(),
-        },
-    )
-
-
-@member_required
-def photo_media(request, pk):
-    photo = get_object_or_404(Photo.objects.select_related('entree'), pk=pk, author=request.user)
-    field = photo.resolve_file()
-    if not field:
-        raise Http404
-    try:
-        handle = field.open('rb')
-    except FileNotFoundError as exc:
-        raise Http404 from exc
-    content_type = mimetypes.guess_type(field.name)[0] or 'application/octet-stream'
-    return FileResponse(handle, content_type=content_type)
-
-
-@member_required
-@require_POST
-def photo_update_meta(request, pk):
-    photo = get_object_or_404(Photo, pk=pk, author=request.user)
-    form = PhotoAlbumForm(request.user, request.POST, instance=photo)
-    if form.is_valid():
-        form.save()
-        messages.success(request, 'Photo mise à jour.')
-    return redirect(photo)
-
-
-@member_required
-@require_POST
-def photo_detect(request, pk):
-    photo = get_object_or_404(Photo, pk=pk, author=request.user)
-    if not photo.has_file:
-        messages.error(request, 'Aucun fichier image — impossible de lancer la détection.')
-        return redirect(photo)
-    photo_service.detect_faces(photo, notify=True)
-    if photo_service.opencv_available():
-        messages.info(request, 'Détection OpenCV lancée en arrière-plan. La page se rafraîchira automatiquement.')
-    else:
-        messages.warning(request, 'OpenCV non disponible. Ajoutez les visages manuellement.')
-    return redirect(photo)
-
-
-@member_required
-def photo_detect_status(request, pk):
-    """Endpoint JSON : retourne le statut de détection pour polling AJAX."""
-    photo = get_object_or_404(Photo, pk=pk, author=request.user)
-    visages = list(
-        photo.visages.select_related('personne').values(
-            'pk', 'x', 'y', 'largeur', 'hauteur', 'confiance', 'est_manuel',
-            'personne__nom',
-        )
-    )
-    return JsonResponse({
-        'statut': photo.statut_detection,
-        'nb_visages': len(visages),
-        'visages': [
-            {
-                'pk': str(v['pk']),
-                'x': v['x'],
-                'y': v['y'],
-                'largeur': v['largeur'],
-                'hauteur': v['hauteur'],
-                'est_manuel': v['est_manuel'],
-                'personne': v['personne__nom'] or '',
-            }
-            for v in visages
-        ],
-    })
-
-
-@member_required
-@require_POST
-def photo_add_face(request, pk):
-    photo = get_object_or_404(Photo, pk=pk, author=request.user)
-    form = VisageManuelForm(request.user, request.POST)
-    if form.is_valid():
-        photo_service.add_manual_face(
-            photo,
-            personne=form.cleaned_data.get('personne'),
-            x=form.cleaned_data['x'],
-            y=form.cleaned_data['y'],
-            largeur=form.cleaned_data['largeur'],
-            hauteur=form.cleaned_data['hauteur'],
-        )
-        messages.success(request, 'Visage ajouté manuellement.')
-    else:
-        messages.error(request, 'Formulaire visage invalide.')
-    return redirect(photo)
-
-
-@member_required
-@require_POST
-def visage_assign(request, pk):
-    visage = get_object_or_404(VisageDetecte.objects.select_related('photo'), pk=pk, photo__author=request.user)
-    personne_id = (request.POST.get('personne') or '').strip()
-    if personne_id:
-        personne = get_object_or_404(Personne, pk=personne_id, author=request.user)
-        photo_service.assign_personne(visage, personne)
-    else:
-        photo_service.assign_personne(visage, None)
-    messages.success(request, 'Personne associée.')
-    return redirect(visage.photo)
-
-
-@member_required
-@require_POST
-def visage_delete(request, pk):
-    visage = get_object_or_404(VisageDetecte.objects.select_related('photo'), pk=pk, photo__author=request.user)
-    photo = visage.photo
-    visage.delete()
-    messages.success(request, 'Visage retiré.')
-    return redirect(photo)
-
-
-@member_required
-@require_POST
-def photo_delete(request, pk):
-    photo = get_object_or_404(Photo, pk=pk, author=request.user)
-    if photo.image:
-        photo.image.delete(save=False)
-    photo.delete()
-    messages.success(request, 'Photo retirée de l’index.')
-    return redirect('journal:photo_hub')
-
-
-@member_required
-def personne_list(request):
-    personnes = Personne.objects.filter(author=request.user)
-    return render(
-        request,
-        'front/personne_list.html',
-        {'personnes': personnes, 'form': PersonneForm(user=request.user)},
-    )
-
-
-@member_required
-@require_POST
-def personne_create(request):
-    form = PersonneForm(request.POST, request.FILES, user=request.user)
-    if form.is_valid():
-        obj = form.save(commit=False)
-        obj.author = request.user
-        obj.save()
-        messages.success(request, f'Personne « {obj.nom} » créée.')
-        return redirect(obj)
-    messages.error(request, 'Nom invalide.')
-    return redirect('journal:personne_list')
-
-
-@member_required
-def personne_detail(request, pk):
-    personne = get_object_or_404(Personne, pk=pk, author=request.user)
-    visages = personne.visages.select_related('photo').order_by('-created_at')
-    photos = Photo.objects.filter(author=request.user, visages__personne=personne).distinct()
-    if request.method == 'POST':
-        form = PersonneForm(request.POST, request.FILES, instance=personne, user=request.user)
-        if form.is_valid():
-            form.save()
-            messages.success(request, 'Personne mise à jour.')
-            return redirect(personne)
-    else:
-        form = PersonneForm(instance=personne, user=request.user)
-    return render(
-        request,
-        'front/personne_detail.html',
-        {'personne': personne, 'form': form, 'visages': visages, 'photos': photos},
-    )
-
-
-@member_required
-@require_POST
-def personne_delete(request, pk):
-    personne = get_object_or_404(Personne, pk=pk, author=request.user)
-    personne.delete()
-    messages.success(request, 'Personne supprimée.')
-    return redirect('journal:personne_list')
-
-
-@member_required
-def album_list(request):
-    albums = Album.objects.filter(author=request.user)
-    return render(request, 'front/album_list.html', {'albums': albums, 'form': AlbumForm()})
-
-
-@member_required
-@require_POST
-def album_create(request):
-    form = AlbumForm(request.POST)
-    if form.is_valid():
-        obj = form.save(commit=False)
-        obj.author = request.user
-        obj.save()
-        messages.success(request, f'Album « {obj.titre} » créé.')
-        return redirect(obj)
-    messages.error(request, 'Titre invalide.')
-    return redirect('journal:album_list')
-
-
-@member_required
-def album_detail(request, pk):
-    album = get_object_or_404(Album, pk=pk, author=request.user)
-    photos = album.photos.select_related('entree').all()
-    if request.method == 'POST':
-        form = AlbumForm(request.POST, instance=album)
-        if form.is_valid():
-            form.save()
-            messages.success(request, 'Album mis à jour.')
-            return redirect(album)
-    else:
-        form = AlbumForm(instance=album)
-    return render(
-        request,
-        'front/album_detail.html',
-        {'album': album, 'form': form, 'photos': photos},
-    )
-
-
-@member_required
-@require_POST
-def album_delete(request, pk):
-    album = get_object_or_404(Album, pk=pk, author=request.user)
-    album.delete()
-    messages.success(request, 'Album supprimé.')
-    return redirect('journal:album_list')
-
-
-@member_required
-@require_GET
 def weather_api(request):
     """Météo + coords pour la popup carte (Open-Meteo, sans clé)."""
     from . import weather_service
