@@ -1,0 +1,35 @@
+<div class="assistant-root" data-assistant>
+  <button type="button" class="assistant-fab" data-assistant-toggle aria-controls="assistant-panel" aria-expanded="false" aria-label="Ouvrir l’assistant EspritHub">
+    <i data-lucide="bot" aria-hidden="true"></i>
+    <span class="sr-only">Assistant</span>
+  </button>
+
+  <section class="assistant-panel" id="assistant-panel" hidden aria-labelledby="assistant-title">
+    <header class="assistant-head">
+      <div>
+        <h2 id="assistant-title">Assistant EspritHub</h2>
+        <p class="muted small">Je connais l’app : journal, 2FA, météo, IA…</p>
+      </div>
+      <button type="button" class="btn btn-icon btn-ghost" data-assistant-close aria-label="Fermer l’assistant">
+        <i data-lucide="x" aria-hidden="true"></i>
+      </button>
+    </header>
+
+    <div class="assistant-messages" data-assistant-messages role="log" aria-live="polite" aria-relevant="additions">
+      <div class="assistant-bubble is-bot">
+        Bonjour ! Posez une question sur EspritHub (ex. « comment activer la 2FA ? » ou « où écrire une entrée ? »).
+      </div>
+    </div>
+
+    <form class="assistant-form" data-assistant-form>
+      <label class="sr-only" for="assistant-input">Votre message</label>
+      <textarea id="assistant-input" class="input" rows="2" maxlength="2000" placeholder="Votre question…" required data-assistant-input></textarea>
+      <button type="submit" class="btn btn-primary" data-assistant-send data-loading-label="…">
+        <span class="spinner" aria-hidden="true"></span>
+        <i data-lucide="send" aria-hidden="true"></i>
+        <span data-label>Envoyer</span>
+      </button>
+    </form>
+    <p class="assistant-error muted small" data-assistant-error hidden role="alert"></p>
+  </section>
+</div>

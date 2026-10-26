@@ -1,0 +1,5 @@
+{% extends "backoffice/base.html" %}
+{% block page_title %}Supprimer mon compte{% endblock %}
+{% block breadcrumb %}<a href="{% url 'profile' %}">Mon profil</a><span aria-current="page">Supprimer</span>{% endblock %}
+{% block heading %}Supprimer mon compte{% endblock %}
+{% block content %}{% include "accounts/_account_delete_body.html" %}{% endblock %}

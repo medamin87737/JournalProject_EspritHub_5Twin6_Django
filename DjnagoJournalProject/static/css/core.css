@@ -196,14 +196,17 @@ p { margin: 0; }
 a.chip:hover { background: var(--pink-100); color: #6E1548; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
 
-/* Mood indicator — text label always accompanies the colour */
+/* Mood indicator — emoji SVG + label */
 .mood { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); font-weight: 700; color: var(--text-muted); }
-.mood::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--mood-color, var(--text-soft)); }
-.mood-rayonnant { --mood-color: #D20001; }
-.mood-heureux { --mood-color: #F27AB8; }
-.mood-paisible { --mood-color: #0212EE; }
-.mood-calme { --mood-color: #7C86F5; }
-.mood-difficile { --mood-color: #8A8A7A; }
+.mood::before {
+  content: ""; width: 16px; height: 16px; flex-shrink: 0;
+  background: var(--mood-emoji) center / contain no-repeat;
+}
+.mood-rayonnant { --mood-color: #D20001; --mood-emoji: url("../img/emojis/rayonnant.svg"); }
+.mood-heureux { --mood-color: #F27AB8; --mood-emoji: url("../img/emojis/heureux.svg"); }
+.mood-paisible { --mood-color: #0212EE; --mood-emoji: url("../img/emojis/paisible.svg"); }
+.mood-calme { --mood-color: #7C86F5; --mood-emoji: url("../img/emojis/calme.svg"); }
+.mood-difficile { --mood-color: #8A8A7A; --mood-emoji: url("../img/emojis/difficile.svg"); }
 
 /* ========== Cards ========== */
 .card {
@@ -254,6 +257,8 @@ a.chip:hover { background: var(--pink-100); color: #6E1548; }
 }
 .avatar-sm { width: 32px; height: 32px; font-size: var(--fs-xs); }
 .avatar-lg { width: 64px; height: 64px; font-size: var(--fs-xl); }
+.avatar-xl { width: 96px; height: 96px; font-size: var(--fs-2xl, 1.75rem); }
+.avatar-img { object-fit: cover; padding: 0; background: var(--sand-200, #e8e4dc); }
 .avatar-pink { background: var(--pink); color: var(--cobalt-900); }
 
 /* ========== Brand ========== */

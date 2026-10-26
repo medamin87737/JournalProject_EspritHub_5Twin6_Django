@@ -8,15 +8,43 @@
   <meta name="theme-color" content="#0212EE">
   <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
   <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
-  <link rel="stylesheet" href="{% static 'css/core.css' %}">
+  <link rel="stylesheet" href="{% static 'css/core.css' %}?v=2">
   {% block styles %}{% endblock %}
+  <script>
+  (function () {
+    try {
+      var KEY = "esprithub_a11y";
+      var raw = JSON.parse(localStorage.getItem(KEY) || "{}");
+      if (raw.fontScale == null && raw.font != null) raw.fontScale = 100 + Math.min(2, Math.max(0, Number(raw.font) || 0)) * 25;
+      var s = raw || {};
+      var html = document.documentElement;
+      var scale = Math.min(200, Math.max(100, Number(s.fontScale) || 100)) / 100;
+      html.style.setProperty("--accessibility-font-scale", String(scale));
+      if (s.letterSpacing) html.style.setProperty("--accessibility-letter-spacing", (Number(s.letterSpacing) * 0.02) + "em");
+      if (s.wordSpacing) html.style.setProperty("--accessibility-word-spacing", (Number(s.wordSpacing) * 0.05) + "em");
+      if (s.lineHeight) html.style.setProperty("--accessibility-line-height", String(1.4 + Number(s.lineHeight) * 0.1));
+      var map = {
+        contrast: "a11y-contrast", dark: "a11y-dark", grayscale: "a11y-grayscale", underline: "a11y-underline",
+        readableFont: "a11y-readable", alignLeft: "a11y-align-left", strongFocus: "a11y-strong-focus",
+        bigTargets: "a11y-big-targets", simpleNav: "a11y-simple-nav", motion: "a11y-motion",
+        reduceFx: "a11y-reduce-fx", comfort: "a11y-comfort", highlightHeadings: "a11y-highlight-headings",
+        highlightControls: "a11y-highlight-controls", reading: "a11y-reading", hideDeco: "a11y-hide-deco"
+      };
+      Object.keys(map).forEach(function (k) { if (s[k]) html.classList.add(map[k]); });
+      if (s.colorFilter && s.colorFilter !== "none" && !s.grayscale) html.classList.add("a11y-filter-" + s.colorFilter);
+      if (s.theme === "soft") html.classList.add("a11y-theme-soft");
+      if (s.theme === "high") html.classList.add("a11y-theme-high");
+    } catch (e) {}
+  })();
+  </script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
-  <a class="skip-link" href="#main">Aller au contenu</a>
+  <a class="skip-link" href="#main">Aller au contenu principal</a>
   {% block body %}{% endblock %}
   {% include "partials/confirm_dialog.html" %}
-  <script src="{% static 'vendor/lucide.min.js' %}"></script>
-  <script src="{% static 'js/app.js' %}?v=11"></script>
+  <div id="a11y-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+  <script src="{% static 'js/icons-lite.js' %}?v=9" defer></script>
+  <script src="{% static 'js/app.js' %}?v=34" defer></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

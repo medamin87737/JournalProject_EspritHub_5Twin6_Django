@@ -1,21 +1,22 @@
 {% extends "front/base.html" %}
+{% load static %}
 {% block title %}{{ entry.title }}{% endblock %}
 {% block content %}
 <nav class="breadcrumb" aria-label="Fil d’Ariane">
   <a href="{% url 'journal:entry_list' %}"><i data-lucide="arrow-left" aria-hidden="true"></i>Mon journal</a>
 </nav>
 
-<article class="entry-view">
+<article class="entry-view{% if entry.audio %} entry-view--has-voice{% endif %}">
   <header class="entry-view-head">
     <div class="entry-view-meta">
       <span class="eyebrow">{{ entry.entry_date|date:"l j F Y" }}</span>
       <h1>{{ entry.title }}</h1>
-      <div class="entry-meta">
-        {% if entry.categorie %}<span class="badge no-dot">{{ entry.get_categorie_display }}</span>{% endif %}
-        {% if entry.mood %}<span class="mood mood-{{ entry.mood }}">{{ entry.get_mood_display }}</span>{% endif %}
-        {% if entry.location %}<span><i data-lucide="map-pin" aria-hidden="true"></i>{{ entry.location }}</span>{% endif %}
-        {% if entry.content %}<span><i data-lucide="clock-3" aria-hidden="true"></i>{{ entry.reading_minutes }} min de lecture</span>{% endif %}
-        {% if entry.est_verrouillee %}<span class="badge badge-warning no-dot"><i data-lucide="lock" aria-hidden="true"></i>PIN</span>{% else %}<span><i data-lucide="lock-keyhole" aria-hidden="true"></i>Privée</span>{% endif %}
+      <div class="entry-meta entry-meta--soft" role="list">
+        {% if entry.categorie %}<span class="entry-pill" role="listitem">{{ entry.get_categorie_display }}</span>{% endif %}
+        {% if entry.mood %}<span class="entry-pill entry-pill--mood mood-{{ entry.mood }}" role="listitem"><img class="mood-emoji" src="{% static 'img/emojis/' %}{{ entry.mood }}.svg" alt="" width="14" height="14" decoding="async">{{ entry.get_mood_display }}</span>{% endif %}
+        {% if entry.location %}<span class="entry-pill" role="listitem"><i data-lucide="map-pin" aria-hidden="true"></i>{{ entry.location }}</span>{% endif %}
+        {% if entry.content %}<span class="entry-pill" role="listitem"><i data-lucide="clock-3" aria-hidden="true"></i>{{ entry.reading_minutes }} min de lecture</span>{% endif %}
+        {% if entry.est_verrouillee %}<span class="entry-pill entry-pill--lock" role="listitem"><i data-lucide="lock" aria-hidden="true"></i>PIN</span>{% else %}<span class="entry-pill" role="listitem"><i data-lucide="lock-keyhole" aria-hidden="true"></i>Privée</span>{% endif %}
       </div>
     </div>
     <div class="entry-view-actions">
@@ -34,70 +35,158 @@
   {% endif %}
 
   {% if entry.audio %}
-  <section class="audio-card voice-panel" aria-label="Note vocale" data-voice-panel
+  <div class="voice-studio" aria-label="Note vocale" data-voice-panel
     data-status-url="{% url 'journal:note_vocale_status' entry.pk %}"
     data-retranscribe-url="{% url 'journal:note_vocale_retranscribe' entry.pk %}"
-    data-save-url="{% url 'journal:note_vocale_save_text' entry.pk %}">
-    <span class="audio-card-icon"><i data-lucide="mic" aria-hidden="true"></i></span>
-    <div class="voice-panel-main">
-      <div class="voice-panel-head">
-        <strong>Note vocale</strong>
-        <span class="voice-status badge {% if note_vocale %}badge-{{ note_vocale.statut }}{% else %}badge-warning{% endif %}" data-voice-status>
-          {% if note_vocale %}{{ note_vocale.get_statut_display }}{% else %}Pas encore transcrite{% endif %}
-        </span>
-      </div>
-      <audio controls preload="metadata" src="{% url 'journal:entry_media' entry.pk 'audio' %}">Votre navigateur ne peut pas lire ce fichier audio.</audio>
+    data-save-url="{% url 'journal:note_vocale_save_text' entry.pk %}"
+    data-speaker-url="{% url 'journal:note_vocale_speaker_update' entry.pk %}"
+    data-speaker-tag-url="{% url 'journal:note_vocale_speaker_tag' entry.pk %}"
+    data-emoji-base="{% static 'img/emojis/' %}">
 
-      <div class="voice-meta" data-voice-meta>
+    <aside class="voice-studio-rail" aria-label="Écoute et analyse">
+      <section class="voice-card voice-card--edge-blue voice-card--player voice-rise" style="--voice-delay: 0ms">
+        <div class="voice-card-head">
+          <div class="voice-card-title">
+            <span class="voice-card-icon" aria-hidden="true"><i data-lucide="mic"></i></span>
+            <h2 class="voice-section-title">Note vocale</h2>
+          </div>
+          <span class="voice-status badge {% if note_vocale %}badge-{{ note_vocale.statut }}{% else %}badge-warning{% endif %}" data-voice-status>
+            {% if note_vocale %}{{ note_vocale.get_statut_display }}{% else %}Pas encore transcrite{% endif %}
+          </span>
+        </div>
+        <audio class="voice-player" controls preload="none" src="{% url 'journal:entry_media' entry.pk 'audio' %}">Votre navigateur ne peut pas lire ce fichier audio.</audio>
         {% if note_vocale and note_vocale.langue_detectee %}
-        <span class="voice-chip">Langue : {{ note_vocale.get_langue_detectee_display }}</span>
-        {% endif %}
-        {% if note_vocale and note_vocale.sentiment_voix.label %}
-        <span class="voice-sentiment is-{{ note_vocale.sentiment_voix.key|default:note_vocale.sentiment_voix.label_en|default:'neutral' }}" data-voice-sentiment>
-          <i data-lucide="heart-pulse" aria-hidden="true"></i>
-          Sentiment voix : <strong>{{ note_vocale.sentiment_voix.label }}</strong>
-          {% if note_vocale.sentiment_voix.raison %}<small> — {{ note_vocale.sentiment_voix.raison }}</small>{% endif %}
-        </span>
+        <p class="voice-lang" data-voice-lang><i data-lucide="languages" aria-hidden="true"></i>Langue : {{ note_vocale.get_langue_detectee_display }}</p>
         {% else %}
-        <span class="voice-sentiment is-pending" data-voice-sentiment {% if note_vocale and note_vocale.statut == 'terminee' %}{% else %}hidden{% endif %}>
-          Sentiment voix : <strong>en analyse…</strong>
-        </span>
+        <p class="voice-lang" data-voice-lang hidden></p>
         {% endif %}
-      </div>
+      </section>
 
-      {% if note_vocale and note_vocale.resume %}
-      <p class="voice-resume" data-voice-resume><strong>Résumé :</strong> {{ note_vocale.resume }}</p>
-      {% else %}
-      <p class="voice-resume" data-voice-resume hidden></p>
-      {% endif %}
-
-      <label class="field-label" for="voice-transcription">Transcription (modifiable)</label>
-      <textarea id="voice-transcription" class="input voice-transcription" rows="5" data-voice-text>{% if note_vocale %}{{ note_vocale.transcription_corrigee|default:note_vocale.transcription_brute }}{% endif %}</textarea>
-      <p class="field-error small" data-voice-error {% if not note_vocale or not note_vocale.erreur %}hidden{% endif %}>{% if note_vocale %}{{ note_vocale.erreur }}{% endif %}</p>
-
-      <div class="voice-actions">
-        <button type="button" class="btn btn-soft btn-sm" data-voice-save {% if not note_vocale %}disabled{% endif %}><i data-lucide="check" aria-hidden="true"></i>Enregistrer la correction</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-voice-retranscribe {% if not voice_keys.ready %}disabled title="Configurez GROQ_API_KEY"{% endif %}><i data-lucide="refresh-cw" aria-hidden="true"></i>Retranscrire</button>
-      </div>
-
-      <div class="voice-diarisation" data-voice-diarisation {% if not note_vocale or not note_vocale.diarisation %}hidden{% endif %}>
-        <h3 class="card-title">Qui parle</h3>
-        <ul data-voice-speakers>
-          {% if note_vocale %}{% for u in note_vocale.diarisation %}
-          <li><strong>{{ u.speaker }}</strong> — {{ u.text }}</li>
-          {% endfor %}{% endif %}
+      <section class="voice-card voice-card--edge-red voice-card--speakers voice-rise" style="--voice-delay: 70ms" data-voice-diarisation {% if not note_vocale %}hidden{% endif %} aria-labelledby="voice-speakers-title">
+        <div class="voice-card-title voice-card-title--solo">
+          <span class="voice-card-icon is-soft" aria-hidden="true"><i data-lucide="users"></i></span>
+          <h2 id="voice-speakers-title" class="voice-section-title">Qui parle</h2>
+        </div>
+        <p class="voice-transcript-hint">Cliquez la photo pour la changer, puis tapez le nom.</p>
+        <ul class="voice-speaker-list" data-voice-speakers
+          data-personnes='[{% for p in personnes %}{"id":"{{ p.pk }}","nom":"{{ p.nom|escapejs }}","photo":"{% if p.photo %}{% url "journal:personne_media" p.pk %}{% endif %}","compte":"{% if p.compte_id %}{{ p.compte_id }}{% endif %}"}{% if not forloop.last %},{% endif %}{% endfor %}]'
+          data-users='[{% for u in taggable_users %}{"id":"{{ u.pk }}","label":"{{ u.username|escapejs }}"}{% if not forloop.last %},{% endif %}{% endfor %}]'>
+          {% for u in note_speakers %}
+          <li class="voice-speaker-item" data-speaker-index="{{ u.index }}" data-speaker-indices="{{ u.indices|join:',' }}">
+            <div class="voice-speaker-head">
+              <label class="voice-speaker-avatar-wrap" title="Changer la photo">
+                {% if u.photo_url %}
+                <img class="voice-speaker-avatar" src="{{ u.photo_url }}" alt="{{ u.display_name }}" width="56" height="56" data-speaker-avatar loading="eager">
+                {% else %}
+                <span class="voice-speaker-avatar is-empty" data-speaker-avatar><i data-lucide="user" aria-hidden="true"></i></span>
+                {% endif %}
+                <input type="file" accept="image/*" class="sr-only" data-speaker-photo>
+              </label>
+              <div class="voice-speaker-fields">
+                <div class="voice-speaker-name-row">
+                  <label class="sr-only" for="speaker-name-{{ u.index }}">Nom du locuteur</label>
+                  <input id="speaker-name-{{ u.index }}" class="input voice-speaker-input" type="text" value="{{ u.display_name }}" data-speaker-name maxlength="120" placeholder="Nom">
+                  {% if u.passages > 1 %}<span class="voice-speaker-passages">{{ u.passages }} passages</span>{% endif %}
+                </div>
+                <label class="sr-only" for="speaker-compte-{{ u.index }}">Compte EspritHub</label>
+                <select id="speaker-compte-{{ u.index }}" class="input select voice-speaker-select" data-speaker-compte>
+                  <option value="">— Compte à taguer —</option>
+                  {% for acc in taggable_users %}
+                  <option value="{{ acc.pk }}" {% if u.compte_id == acc.pk|stringformat:"s" %}selected{% endif %}>{{ acc.username }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
+            <p class="voice-speaker-text">{{ u.text }}</p>
+            <div class="voice-speaker-actions">
+              <button type="button" class="btn voice-btn-secondary btn-sm" data-speaker-save><i data-lucide="save" aria-hidden="true"></i>Enregistrer</button>
+              <button type="button" class="btn voice-btn-primary btn-sm" data-speaker-tag {% if not u.compte_id %}disabled title="Liez un compte d’abord"{% endif %}><i data-lucide="send" aria-hidden="true"></i>Envoyer à son compte</button>
+            </div>
+            <p class="voice-feedback is-success" data-speaker-msg hidden></p>
+          </li>
+          {% empty %}
+          <li class="voice-speaker-item is-empty-hint">
+            <p class="muted small" style="margin:0">Aucun locuteur détecté pour l’instant. Retranscrivez la note ou ajoutez un nom manuellement après une transcription.</p>
+          </li>
+          {% endfor %}
         </ul>
-      </div>
+      </section>
 
-      {% if not voice_keys.ready %}
-      <p class="muted small">Transcription : ajoutez <code>GROQ_API_KEY</code> (<a href="https://console.groq.com/keys" target="_blank" rel="noopener">100% gratuit</a>).</p>
+      <section class="voice-card voice-card--edge-blue voice-card--emotion voice-rise" style="--voice-delay: 140ms" data-voice-meta aria-labelledby="voice-emotion-title">
+        {% if note_vocale and note_vocale.sentiment_voix.label %}
+        {% with skey=note_vocale.sentiment_voix.key|default:note_vocale.sentiment_voix.label_en|default:'neutral' %}
+        <div class="voice-emotion is-{{ skey }}" data-voice-sentiment>
+          <img class="voice-emotion-emoji" src="{% static 'img/emojis/' %}{{ skey }}.svg" alt="" width="32" height="32" decoding="async">
+          <div class="voice-emotion-body">
+            <h3 id="voice-emotion-title" class="voice-emotion-kicker">Analyse émotionnelle</h3>
+            <p class="voice-emotion-label"><strong>{{ note_vocale.sentiment_voix.label }}</strong></p>
+            {% if note_vocale.sentiment_voix.raison %}<p class="voice-emotion-raison">{{ note_vocale.sentiment_voix.raison }}</p>{% endif %}
+          </div>
+        </div>
+        {% endwith %}
+        {% else %}
+        <div class="voice-emotion is-pending" data-voice-sentiment {% if note_vocale and note_vocale.statut == 'terminee' %}{% else %}hidden{% endif %}>
+          <img class="voice-emotion-emoji" src="{% static 'img/emojis/pending.svg' %}" alt="" width="32" height="32" decoding="async">
+          <div class="voice-emotion-body">
+            <h3 id="voice-emotion-title" class="voice-emotion-kicker">Analyse émotionnelle</h3>
+            <p class="voice-emotion-label"><strong>Analyse en cours…</strong></p>
+          </div>
+        </div>
+        {% endif %}
+      </section>
+
+      <section class="voice-card voice-card--edge-red voice-card--resume voice-rise" style="--voice-delay: 210ms" data-voice-resume-wrap {% if not note_vocale or not note_vocale.resume %}hidden{% endif %} aria-labelledby="voice-resume-title">
+        <div class="voice-card-title voice-card-title--solo">
+          <span class="voice-card-icon is-soft" aria-hidden="true"><i data-lucide="sparkles"></i></span>
+          <h2 id="voice-resume-title" class="voice-section-title">Résumé</h2>
+        </div>
+        <p class="voice-resume-text" data-voice-resume>{% if note_vocale %}{{ note_vocale.resume }}{% endif %}</p>
+      </section>
+    </aside>
+
+    <div class="voice-studio-main">
+      <section class="voice-card voice-card--edge-blue voice-card--transcript voice-rise" style="--voice-delay: 90ms" aria-labelledby="voice-transcript-title">
+        <div class="voice-transcript-head">
+          <div>
+            <div class="voice-transcript-title-row">
+              <h2 id="voice-transcript-title" class="voice-section-title">Transcription</h2>
+              <span class="voice-badge-soft">Modifiable</span>
+            </div>
+            <p class="voice-transcript-hint">Corrigez le texte si besoin, puis enregistrez vos modifications.</p>
+          </div>
+        </div>
+        <label class="sr-only" for="voice-transcription">Transcription de la note vocale</label>
+        <textarea id="voice-transcription" class="voice-transcription" rows="10" data-voice-text>{% if note_vocale %}{{ note_vocale.transcription_corrigee|default:note_vocale.transcription_brute }}{% endif %}</textarea>
+        <p class="voice-feedback is-error" data-voice-error {% if not note_vocale or not note_vocale.erreur %}hidden{% endif %}>{% if note_vocale %}{{ note_vocale.erreur }}{% endif %}</p>
+        <p class="voice-feedback is-success" data-voice-save-ok hidden>Corrections enregistrées.</p>
+        <div class="voice-actions">
+          <button type="button" class="btn voice-btn-primary" data-voice-save {% if not note_vocale %}disabled{% endif %}><i data-lucide="check" aria-hidden="true"></i>Enregistrer les corrections</button>
+          <button type="button" class="btn voice-btn-secondary" data-voice-retranscribe {% if not voice_keys.ready %}disabled title="Configurez GROQ_API_KEY"{% endif %}><i data-lucide="refresh-cw" aria-hidden="true"></i>Retranscrire</button>
+        </div>
+        {% if not voice_keys.ready %}
+        <p class="voice-transcript-hint">Transcription : ajoutez <code>GROQ_API_KEY</code> (<a href="https://console.groq.com/keys" target="_blank" rel="noopener">gratuit</a>).</p>
+        {% endif %}
+      </section>
+
+      {% if entry.content %}
+      <section class="voice-card voice-card--edge-red voice-card--content voice-rise" style="--voice-delay: 160ms" aria-labelledby="entry-content-title">
+        <div class="voice-card-title voice-card-title--solo">
+          <span class="voice-card-icon is-soft" aria-hidden="true"><i data-lucide="file-text"></i></span>
+          <h2 id="entry-content-title" class="voice-section-title">Contenu de la note</h2>
+        </div>
+        <p class="voice-transcript-hint">Texte de l’entrée (peut différer de la transcription vocale).</p>
+        <div class="entry-view-text" data-entry-content dir="auto">{{ entry.content|linebreaks }}</div>
+      </section>
+      {% else %}
+      <div class="entry-view-text muted" data-entry-content hidden></div>
       {% endif %}
     </div>
+  </div>
+  {% elif entry.content %}
+  <section class="voice-card voice-card--edge-blue voice-card--content" aria-labelledby="entry-content-title">
+    <h2 id="entry-content-title" class="voice-section-title">Contenu de la note</h2>
+    <div class="entry-view-text" data-entry-content dir="auto">{{ entry.content|linebreaks }}</div>
   </section>
-  {% endif %}
-
-  {% if entry.content %}
-  <div class="entry-view-text" data-entry-content dir="auto">{{ entry.content|linebreaks }}</div>
   {% else %}
   <div class="entry-view-text muted" data-entry-content hidden></div>
   {% endif %}
@@ -106,6 +195,68 @@
   <div class="chip-row entry-view-tags">
     {% for tag in entry.tag_list %}<a class="chip" href="{% url 'journal:entry_list' %}?q={{ tag|urlencode }}">#{{ tag }}</a>{% endfor %}
   </div>
+  {% endif %}
+
+  {% if entry.audio or note_vocale %}
+  <section class="music-panel voice-card voice-card--edge-blue" aria-labelledby="music-title" data-music-panel
+    data-generate-url="{% url 'journal:musique_generate' entry.pk %}"
+    {% if entry.audio %}data-voice-url="{% url 'journal:entry_media' entry.pk 'audio' %}"{% endif %}>
+    <div class="music-panel-head">
+      <div>
+        <h2 id="music-title" class="card-title"><i data-lucide="music" aria-hidden="true"></i> Voix + beat</h2>
+        <p class="muted small">
+          Votre note vocale sur un beat (durée calée) · 100&nbsp;% gratuit
+          {% if music_hf %}· MusicGen si dispo{% endif %}
+          · Quota : <strong data-music-quota>{{ music_quota_left }}</strong> / {{ music_quota_max }}
+        </p>
+      </div>
+    </div>
+    <div class="music-panel-controls">
+      <label class="sr-only" for="music-style">Style</label>
+      <select id="music-style" class="input select" data-music-style>
+        {% for value, label in musique_styles %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button type="button" class="btn btn-cta" data-music-generate>
+        <i data-lucide="sparkles" aria-hidden="true"></i>Générer le mix
+      </button>
+    </div>
+    <p class="voice-feedback is-error" data-music-error hidden></p>
+    <p class="voice-feedback is-success" data-music-ok hidden>Mix prêt — voix synchronisée sur le beat.</p>
+    <div class="music-list" data-music-list>
+      {% for m in musiques %}
+      <article class="music-item" data-music-id="{{ m.pk }}"
+        {% if entry.audio %}data-voice-url="{% url 'journal:entry_media' entry.pk 'audio' %}"{% endif %}
+        {% if m.audio and m.statut == 'terminee' %}data-beat-url="{% url 'journal:musique_media' m.pk %}"{% endif %}>
+        <div class="music-item-meta">
+          <strong>{{ m.get_style_display }}</strong>
+          <span class="badge badge-{{ m.statut }}">{{ m.get_statut_display }}</span>
+          {% if m.source %}<span class="muted small">{{ m.source }}</span>{% endif %}
+        </div>
+        {% if m.audio and m.statut == 'terminee' %}
+          {% if '+voix' in m.source %}
+          <audio controls preload="none" src="{% url 'journal:musique_media' m.pk %}"></audio>
+          <p class="muted small">Fichier mixé (voix + beat).</p>
+          {% else %}
+          <div class="music-mix-controls">
+            <button type="button" class="btn btn-primary btn-sm" data-mix-play><i data-lucide="play" aria-hidden="true"></i>Écouter voix + beat</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-mix-stop hidden>Stop</button>
+            <label class="music-vol"><span>Voix</span><input type="range" min="0" max="100" value="100" data-mix-voice-vol></label>
+            <label class="music-vol"><span>Beat</span><input type="range" min="0" max="100" value="35" data-mix-beat-vol></label>
+          </div>
+          <audio preload="none" data-mix-voice {% if entry.audio %}src="{% url 'journal:entry_media' entry.pk 'audio' %}"{% endif %} hidden></audio>
+          <audio preload="none" data-mix-beat src="{% url 'journal:musique_media' m.pk %}" hidden></audio>
+          {% endif %}
+        {% elif m.erreur %}
+        <p class="muted small">{{ m.erreur }}</p>
+        {% endif %}
+      </article>
+      {% empty %}
+      <p class="muted small" data-music-empty>Choisissez un style : le beat suit la durée de votre vocal, puis la voix est posée dessus.</p>
+      {% endfor %}
+    </div>
+  </section>
   {% endif %}
 
   <section class="illu-panel" aria-labelledby="illu-title" data-illu-panel

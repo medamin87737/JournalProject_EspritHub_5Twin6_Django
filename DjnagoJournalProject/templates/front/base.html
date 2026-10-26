@@ -1,11 +1,23 @@
 {% extends "base.html" %}
 {% load static ui %}
-{% block styles %}<link rel="stylesheet" href="{% static 'css/front.css' %}?v=13">{% block page_styles %}{% endblock %}{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{% static 'css/front.css' %}?v=33">
+<link rel="stylesheet" href="{% static 'css/a11y.css' %}?v=7">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+  window.ESPRIT_URLS = Object.assign({}, window.ESPRIT_URLS || {}, {
+    weather: "{% url 'journal:weather' %}",
+    assistant: "{% url 'journal:assistant' %}",
+  });
+</script>
+{% block page_styles %}{% endblock %}
+{% endblock %}
 {% block body_class %}front{% endblock %}
 {% block body %}
 {% url 'journal:dashboard' as dashboard_url %}
 <div class="app-shell">
-  <header class="app-navbar">
+  <header class="app-navbar" role="banner">
     <div class="app-navbar-inner">
       <button class="btn btn-icon btn-ghost app-burger" type="button" data-toggle="app-drawer" data-overlay aria-controls="app-drawer" aria-expanded="false" aria-label="Ouvrir le menu"><i data-lucide="menu" aria-hidden="true"></i></button>
       {% include "partials/brand.html" with href=dashboard_url %}
@@ -15,9 +27,9 @@
         <a class="app-link {% active 'journal:entry_list' 'journal:entry_detail' 'journal:entry_create' 'journal:entry_update' 'journal:entry_delete' 'journal:calendar' 'journal:year_ago' %}" href="{% url 'journal:entry_list' %}"><i data-lucide="book-heart" aria-hidden="true"></i><span>Journal</span>{% if nav_counts.entries %}<span class="app-link-count">{{ nav_counts.entries }}</span>{% endif %}</a>
         <a class="app-link {% active 'journal:memories' %}" href="{% url 'journal:memories' %}"><i data-lucide="images" aria-hidden="true"></i><span>Souvenirs</span></a>
         <a class="app-link {% active 'journal:photo_hub' 'journal:photo_detail' 'journal:personne_list' 'journal:personne_detail' 'journal:album_list' 'journal:album_detail' %}" href="{% url 'journal:photo_hub' %}"><i data-lucide="users-round" aria-hidden="true"></i><span>Personnes</span></a>
-        <a class="app-link {% active 'journal:illustrations' %}" href="{% url 'journal:illustrations' %}"><i data-lucide="palette" aria-hidden="true"></i><span>Illustrations</span></a>
-        <a class="app-link {% active 'journal:resume_list' 'journal:resume_detail' 'journal:resume_edit' %}" href="{% url 'journal:resume_list' %}"><i data-lucide="scroll-text" aria-hidden="true"></i><span>Résumés</span></a>
-        <a class="app-link {% active 'journal:insights' %}" href="{% url 'journal:insights' %}"><i data-lucide="chart-column" aria-hidden="true"></i><span>Bilan</span></a>
+        <a class="app-link app-link-more {% active 'journal:illustrations' %}" href="{% url 'journal:illustrations' %}"><i data-lucide="palette" aria-hidden="true"></i><span>Illustrations</span></a>
+        <a class="app-link app-link-more {% active 'journal:resume_list' 'journal:resume_detail' 'journal:resume_edit' %}" href="{% url 'journal:resume_list' %}"><i data-lucide="scroll-text" aria-hidden="true"></i><span>Résumés</span></a>
+        <a class="app-link app-link-more {% active 'journal:insights' %}" href="{% url 'journal:insights' %}"><i data-lucide="chart-column" aria-hidden="true"></i><span>Bilan</span></a>
         <a class="app-link {% active 'journal:reminders' 'journal:reminder_update' %}" href="{% url 'journal:reminders' %}"><i data-lucide="alarm-clock" aria-hidden="true"></i><span>Rappels</span>{% if nav_counts.reminders %}<span class="app-link-count is-accent">{{ nav_counts.reminders }}</span>{% endif %}</a>
       </nav>
 
@@ -28,6 +40,11 @@
           <input id="global-search" class="input" type="search" name="q" placeholder="Rechercher…" value="{% if request.resolver_match.url_name == 'entry_list' %}{{ request.GET.q }}{% endif %}" data-search-shortcut>
           <kbd aria-hidden="true">/</kbd>
         </form>
+        <button type="button" class="btn btn-icon btn-ghost app-weather" data-weather-open aria-haspopup="dialog" aria-controls="weather-dialog" aria-label="Ouvrir la météo et la carte">
+          <i data-lucide="cloud-sun" aria-hidden="true"></i>
+          <span class="app-weather-temp" data-weather-chip hidden>—</span>
+        </button>
+        {% include "partials/a11y_trigger.html" %}
         <a class="btn btn-icon btn-ghost app-bell" href="{% url 'journal:notifications' %}" aria-label="Notifications{% if nav_counts.notifications %} : {{ nav_counts.notifications }} non lue{{ nav_counts.notifications|pluralize }}{% endif %}">
           <i data-lucide="bell" aria-hidden="true"></i>{% if nav_counts.notifications %}<span class="app-bell-dot" aria-hidden="true"></span>{% endif %}
         </a>
@@ -35,7 +52,11 @@
 
         <div class="app-user-menu" data-dropdown>
           <button class="app-user-trigger" type="button" data-toggle="user-menu" aria-controls="user-menu" aria-expanded="false" aria-label="Menu du compte">
+            {% if user.has_photo %}
+            <img class="avatar avatar-sm avatar-img" src="{% url 'profile_photo_media' %}" alt="Photo de profil" width="32" height="32">
+            {% else %}
             <span class="avatar avatar-sm">{{ user|initials }}</span>
+            {% endif %}
             <i data-lucide="chevron-down" aria-hidden="true"></i>
           </button>
           <div class="app-dropdown" id="user-menu">
@@ -81,7 +102,7 @@
   </aside>
   <div class="app-overlay" data-overlay-close></div>
 
-  <main class="app-content" id="main">
+  <main class="app-content" id="main" tabindex="-1">
     {% include "partials/messages.html" %}
     {% block content %}{% endblock %}
   </main>
@@ -93,5 +114,10 @@
     <a class="{% active 'journal:memories' %}" href="{% url 'journal:memories' %}"><i data-lucide="images" aria-hidden="true"></i><span>Souvenirs</span></a>
     <a class="{% active 'journal:reminders' 'journal:reminder_update' %}" href="{% url 'journal:reminders' %}"><i data-lucide="alarm-clock" aria-hidden="true"></i><span>Rappels</span></a>
   </nav>
+
+  {% include "partials/weather_dialog.html" %}
+  {% include "partials/assistant_widget.html" %}
+  {% include "partials/a11y_panel.html" %}
 </div>
 {% endblock %}
+{% block scripts %}{% endblock %}

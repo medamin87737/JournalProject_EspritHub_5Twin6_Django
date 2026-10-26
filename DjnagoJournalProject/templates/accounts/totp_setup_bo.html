@@ -1,0 +1,8 @@
+{% extends "backoffice/base.html" %}
+{% block page_title %}Activer la 2FA{% endblock %}
+{% block breadcrumb %}<a href="{% url 'profile' %}">Mon profil</a><span aria-current="page">2FA</span>{% endblock %}
+{% block heading %}Double authentification{% endblock %}
+{% block subheading %}<p class="bo-sub">Scannez le QR code puis confirmez avec un code.</p>{% endblock %}
+{% block content %}
+{% include "accounts/_totp_setup_body.html" %}
+{% endblock %}

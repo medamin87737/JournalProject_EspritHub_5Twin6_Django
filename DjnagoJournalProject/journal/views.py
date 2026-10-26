@@ -1546,3 +1546,172 @@ def resume_translate(request, pk):
     resume.traductions = trads
     resume.save(update_fields=['traductions'])
     return JsonResponse({'ok': True, 'traduction': traduction, 'langue': langue})
+
+# --- Module Amin: voix/beat, meteo, assistant ---
+def _musique_payload(m: MusiqueGeneree, entry=None):
+    url = ''
+    if m.audio and m.statut == MusiqueGeneree.Statut.TERMINEE:
+        url = reverse('journal:musique_media', args=[m.pk])
+    meta = music_ai.parse_meta(m.prompt or '')
+    voice_url = ''
+    ent = entry or getattr(m, 'entree', None)
+    if ent is not None and getattr(ent, 'audio', None):
+        voice_url = reverse('journal:entry_media', args=[ent.pk, 'audio'])
+    return {
+        'id': str(m.pk),
+        'style': m.style,
+        'style_label': m.get_style_display(),
+        'statut': m.statut,
+        'statut_label': m.get_statut_display(),
+        'erreur': m.erreur,
+        'source': m.source,
+        'prompt': (m.prompt or '').split('<!--bpm:')[0].strip(),
+        'duree_secondes': m.duree_secondes,
+        'url': url,
+        'bpm': meta.get('bpm') or music_ai.style_bpm(m.style),
+        'mixed': bool(meta.get('mixed')),
+        'voice_url': voice_url,
+    }
+
+
+@member_required
+@require_POST
+def musique_generate(request, pk):
+    """Génère un beat calé sur la voix, puis mixe voix+beat si possible."""
+    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
+    if music_ai.quota_remaining(request.user) <= 0:
+        return JsonResponse(
+            {
+                'ok': False,
+                'error': f'Quota mensuel musique atteint ({music_ai.monthly_quota_limit()}).',
+            },
+            status=429,
+        )
+    body = _json_body(request)
+    style = body.get('style') or MusiqueGeneree.Style.LOFI
+    if style not in dict(MusiqueGeneree.Style.choices):
+        style = MusiqueGeneree.Style.LOFI
+    prefer_hf = bool(body.get('prefer_hf', True))
+
+    text_src = ''
+    voice_duration = 0.0
+    voice_path = None
+    try:
+        nv = entry.note_vocale
+        text_src = (nv.transcription_corrigee or nv.transcription_brute or '').strip()
+        voice_duration = float(nv.duree_secondes or 0)
+    except NoteVocale.DoesNotExist:
+        pass
+    if not text_src:
+        text_src = (entry.content or '').strip()
+    if entry.audio:
+        try:
+            voice_path = entry.audio.path
+        except Exception:
+            voice_path = None
+
+    prompt = music_ai.build_prompt(
+        style=style, title=entry.title, content=text_src, mood=entry.mood
+    )
+    musique = MusiqueGeneree.objects.create(
+        entree=entry,
+        style=style,
+        prompt=prompt,
+        statut=MusiqueGeneree.Statut.EN_COURS,
+    )
+    try:
+        music_ai.generate_and_save(
+            musique,
+            title=entry.title,
+            content=text_src,
+            mood=entry.mood,
+            prefer_hf=prefer_hf,
+            voice_path=voice_path,
+            voice_duration=voice_duration,
+        )
+    except Exception as exc:
+        musique.statut = MusiqueGeneree.Statut.ERREUR
+        musique.erreur = str(exc)[:400]
+        musique.save(update_fields=['statut', 'erreur', 'updated_at'])
+        return JsonResponse(
+            {'ok': False, 'error': musique.erreur, 'musique': _musique_payload(musique, entry)},
+            status=503,
+        )
+
+    return JsonResponse(
+        {
+            'ok': True,
+            'musique': _musique_payload(musique, entry),
+            'quota_left': music_ai.quota_remaining(request.user),
+        }
+    )
+
+
+@member_required
+def musique_media(request, pk):
+    musique = get_object_or_404(MusiqueGeneree, pk=pk, entree__author=request.user)
+    if not musique.audio:
+        raise Http404
+    from .safe_storage import sniff_content_type
+
+    handle = musique.audio.open('rb')
+    header = handle.read(32)
+    handle.seek(0)
+    ctype = sniff_content_type(musique.audio.name, header)
+    if ctype == 'application/octet-stream':
+        # WAV local sauvegardé en .bin
+        if header[:4] == b'RIFF':
+            ctype = 'audio/wav'
+        else:
+            ctype = 'audio/mpeg'
+    return FileResponse(handle, content_type=ctype)
+
+
+@member_required
+@require_POST
+
+def weather_api(request):
+    """Météo + coords pour la popup carte (Open-Meteo, sans clé)."""
+    from .weather_service import fetch_weather, resolve_place
+
+    q = (request.GET.get('q') or '').strip()
+    lat_raw = request.GET.get('lat')
+    lon_raw = request.GET.get('lon')
+    lat = lon = None
+    try:
+        if lat_raw not in (None, '') and lon_raw not in (None, ''):
+            lat = float(lat_raw)
+            lon = float(lon_raw)
+    except (TypeError, ValueError):
+        lat = lon = None
+
+    place = resolve_place(query=q or None, lat=lat, lon=lon)
+    weather = fetch_weather(place['lat'], place['lon'])
+    if not weather:
+        return JsonResponse({'ok': False, 'error': 'Météo indisponible pour le moment.'}, status=502)
+    request.session['weather_place'] = {
+        'name': place.get('name'),
+        'lat': place['lat'],
+        'lon': place['lon'],
+    }
+    return JsonResponse({'ok': True, 'place': place, 'weather': weather})
+
+
+@member_required
+@require_POST
+def assistant_chat(request):
+    """Assistant applicatif (OpenRouter gratuit / Groq fallback)."""
+    from .assistant_service import ask_assistant
+
+    body = _json_body(request)
+    message = (body.get('message') or '').strip()
+    history = body.get('history') if isinstance(body.get('history'), list) else []
+    if not message:
+        return JsonResponse({'ok': False, 'error': 'Écrivez une question.'}, status=400)
+    try:
+        answer, provider = ask_assistant(message, history)
+    except RuntimeError as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=503)
+    except Exception as exc:
+        return JsonResponse({'ok': False, 'error': f'Assistant indisponible : {exc}'}, status=502)
+    return JsonResponse({'ok': True, 'answer': answer, 'provider': provider})
