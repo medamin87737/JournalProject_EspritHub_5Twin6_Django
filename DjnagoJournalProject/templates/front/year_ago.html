@@ -1,0 +1,28 @@
+{% extends "front/base.html" %}
+{% block title %}Il y a un an{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Souvenirs du passé</span>
+    <h1>Il y a un an</h1>
+    <p class="muted">Entrées écrites un {{ target|date:"j F" }} les années précédentes (aujourd’hui : {{ today|date:"j F Y" }}).</p>
+  </div>
+  <div class="page-head-actions">
+    <a class="btn btn-cta" href="{% url 'journal:entry_create' %}"><i data-lucide="plus" aria-hidden="true"></i>Écrire aujourd’hui</a>
+  </div>
+</header>
+
+{% if entries %}
+<div class="entry-stack">
+  {% for entry in entries %}
+    {% include "partials/entry_card.html" with entry=entry %}
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty">
+  <span class="empty-icon"><i data-lucide="history" aria-hidden="true"></i></span>
+  <h3>Rien à cette date les années passées</h3>
+  <p>Quand vous aurez écrit un {{ target|date:"j F" }}, le souvenir réapparaîtra ici.</p>
+</div>
+{% endif %}
+{% endblock %}

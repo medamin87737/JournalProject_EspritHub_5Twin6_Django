@@ -1,0 +1,26 @@
+{% extends "front/base.html" %}
+{% block title %}Modifier un rappel{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Fil d’Ariane">
+  <a href="{% url 'journal:reminders' %}"><i data-lucide="arrow-left" aria-hidden="true"></i>Rappels</a>
+</nav>
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Rappel</span>
+    <h1>Modifier le rappel</h1>
+  </div>
+</header>
+<div class="narrow">
+  {% include "partials/form_errors.html" %}
+  <form method="post" class="card card-pad form-stack" data-guard data-loading novalidate>
+    {% csrf_token %}
+    {% include "partials/field.html" with field=form.title %}
+    {% include "partials/field.html" with field=form.remind_at %}
+    {% include "partials/field.html" with field=form.note %}
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="{% url 'journal:reminders' %}">Annuler</a>
+      <button type="submit" class="btn btn-primary" data-loading-label="Enregistrement…"><span class="spinner" aria-hidden="true"></span><i data-lucide="check" aria-hidden="true"></i><span data-label>Enregistrer</span></button>
+    </div>
+  </form>
+</div>
+{% endblock %}

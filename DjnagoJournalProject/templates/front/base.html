@@ -1,17 +1,38 @@
 {% extends "base.html" %}
 {% load static ui %}
-{% block styles %}<link rel="stylesheet" href="{% static 'css/front.css' %}">{% block page_styles %}{% endblock %}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'css/front.css' %}?v=13">{% block page_styles %}{% endblock %}{% endblock %}
 {% block body_class %}front{% endblock %}
 {% block body %}
 {% url 'journal:dashboard' as dashboard_url %}
 <div class="app-shell">
   <header class="app-navbar">
     <div class="app-navbar-inner">
+      <button class="btn btn-icon btn-ghost app-burger" type="button" data-toggle="app-drawer" data-overlay aria-controls="app-drawer" aria-expanded="false" aria-label="Ouvrir le menu"><i data-lucide="menu" aria-hidden="true"></i></button>
       {% include "partials/brand.html" with href=dashboard_url %}
+
       <nav class="app-links" aria-label="Navigation de l’espace personnel">
         <a class="app-link {% active 'journal:dashboard' %}" href="{% url 'journal:dashboard' %}"><i data-lucide="house" aria-hidden="true"></i><span>Accueil</span></a>
+        <a class="app-link {% active 'journal:entry_list' 'journal:entry_detail' 'journal:entry_create' 'journal:entry_update' 'journal:entry_delete' 'journal:calendar' 'journal:year_ago' %}" href="{% url 'journal:entry_list' %}"><i data-lucide="book-heart" aria-hidden="true"></i><span>Journal</span>{% if nav_counts.entries %}<span class="app-link-count">{{ nav_counts.entries }}</span>{% endif %}</a>
+        <a class="app-link {% active 'journal:memories' %}" href="{% url 'journal:memories' %}"><i data-lucide="images" aria-hidden="true"></i><span>Souvenirs</span></a>
+        <a class="app-link {% active 'journal:photo_hub' 'journal:photo_detail' 'journal:personne_list' 'journal:personne_detail' 'journal:album_list' 'journal:album_detail' %}" href="{% url 'journal:photo_hub' %}"><i data-lucide="users-round" aria-hidden="true"></i><span>Personnes</span></a>
+        <a class="app-link {% active 'journal:illustrations' %}" href="{% url 'journal:illustrations' %}"><i data-lucide="palette" aria-hidden="true"></i><span>Illustrations</span></a>
+        <a class="app-link {% active 'journal:resume_list' 'journal:resume_detail' 'journal:resume_edit' %}" href="{% url 'journal:resume_list' %}"><i data-lucide="scroll-text" aria-hidden="true"></i><span>Résumés</span></a>
+        <a class="app-link {% active 'journal:insights' %}" href="{% url 'journal:insights' %}"><i data-lucide="chart-column" aria-hidden="true"></i><span>Bilan</span></a>
+        <a class="app-link {% active 'journal:reminders' 'journal:reminder_update' %}" href="{% url 'journal:reminders' %}"><i data-lucide="alarm-clock" aria-hidden="true"></i><span>Rappels</span>{% if nav_counts.reminders %}<span class="app-link-count is-accent">{{ nav_counts.reminders }}</span>{% endif %}</a>
       </nav>
+
       <div class="app-navbar-actions">
+        <form class="app-search" method="get" action="{% url 'journal:entry_list' %}" role="search">
+          <label class="sr-only" for="global-search">Rechercher dans mon journal</label>
+          <i data-lucide="search" aria-hidden="true"></i>
+          <input id="global-search" class="input" type="search" name="q" placeholder="Rechercher…" value="{% if request.resolver_match.url_name == 'entry_list' %}{{ request.GET.q }}{% endif %}" data-search-shortcut>
+          <kbd aria-hidden="true">/</kbd>
+        </form>
+        <a class="btn btn-icon btn-ghost app-bell" href="{% url 'journal:notifications' %}" aria-label="Notifications{% if nav_counts.notifications %} : {{ nav_counts.notifications }} non lue{{ nav_counts.notifications|pluralize }}{% endif %}">
+          <i data-lucide="bell" aria-hidden="true"></i>{% if nav_counts.notifications %}<span class="app-bell-dot" aria-hidden="true"></span>{% endif %}
+        </a>
+        <a class="btn btn-cta btn-sm app-new" href="{% url 'journal:entry_create' %}"><i data-lucide="plus" aria-hidden="true"></i><span>Nouvelle entrée</span></a>
+
         <div class="app-user-menu" data-dropdown>
           <button class="app-user-trigger" type="button" data-toggle="user-menu" aria-controls="user-menu" aria-expanded="false" aria-label="Menu du compte">
             <span class="avatar avatar-sm">{{ user|initials }}</span>
@@ -33,9 +54,44 @@
       </div>
     </div>
   </header>
-  <main class="app-main" id="contenu-principal">
+
+  <aside class="app-drawer" id="app-drawer" aria-label="Menu mobile">
+    <div class="app-drawer-head">
+      {% include "partials/brand.html" with href=dashboard_url %}
+      <button class="btn btn-icon btn-ghost" type="button" data-toggle="app-drawer" aria-label="Fermer le menu"><i data-lucide="x" aria-hidden="true"></i></button>
+    </div>
+    <a class="btn btn-cta btn-block" href="{% url 'journal:entry_create' %}"><i data-lucide="plus" aria-hidden="true"></i>Nouvelle entrée</a>
+    <nav class="app-drawer-nav">
+      <a class="app-drawer-link {% active 'journal:dashboard' %}" href="{% url 'journal:dashboard' %}"><i data-lucide="house" aria-hidden="true"></i>Tableau de bord</a>
+      <a class="app-drawer-link {% active 'journal:entry_list' 'journal:entry_detail' 'journal:entry_create' 'journal:entry_update' 'journal:entry_delete' 'journal:calendar' 'journal:year_ago' %}" href="{% url 'journal:entry_list' %}"><i data-lucide="book-heart" aria-hidden="true"></i>Mon journal</a>
+      <a class="app-drawer-link {% active 'journal:calendar' %}" href="{% url 'journal:calendar' %}"><i data-lucide="calendar-days" aria-hidden="true"></i>Calendrier</a>
+      <a class="app-drawer-link {% active 'journal:memories' %}" href="{% url 'journal:memories' %}"><i data-lucide="images" aria-hidden="true"></i>Souvenirs</a>
+      <a class="app-drawer-link {% active 'journal:photo_hub' 'journal:photo_detail' 'journal:personne_list' 'journal:personne_detail' 'journal:album_list' 'journal:album_detail' %}" href="{% url 'journal:photo_hub' %}"><i data-lucide="users-round" aria-hidden="true"></i>Photos &amp; personnes</a>
+      <a class="app-drawer-link {% active 'journal:illustrations' %}" href="{% url 'journal:illustrations' %}"><i data-lucide="palette" aria-hidden="true"></i>Illustrations IA</a>
+      <a class="app-drawer-link {% active 'journal:resume_list' 'journal:resume_detail' 'journal:resume_edit' %}" href="{% url 'journal:resume_list' %}"><i data-lucide="scroll-text" aria-hidden="true"></i>Résumés</a>
+      <a class="app-drawer-link {% active 'journal:insights' %}" href="{% url 'journal:insights' %}"><i data-lucide="chart-column" aria-hidden="true"></i>Bilan</a>
+      <a class="app-drawer-link {% active 'journal:reminders' 'journal:reminder_update' %}" href="{% url 'journal:reminders' %}"><i data-lucide="alarm-clock" aria-hidden="true"></i>Rappels</a>
+      <a class="app-drawer-link {% active 'journal:notifications' %}" href="{% url 'journal:notifications' %}"><i data-lucide="bell" aria-hidden="true"></i>Notifications</a>
+      <a class="app-drawer-link {% active 'profile' 'password_change' %}" href="{% url 'profile' %}"><i data-lucide="user-round" aria-hidden="true"></i>Profil &amp; paramètres</a>
+    </nav>
+    <form class="app-drawer-foot" method="post" action="{% url 'logout' %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-soft btn-block"><i data-lucide="log-out" aria-hidden="true"></i>Se déconnecter</button>
+    </form>
+  </aside>
+  <div class="app-overlay" data-overlay-close></div>
+
+  <main class="app-content" id="main">
     {% include "partials/messages.html" %}
     {% block content %}{% endblock %}
   </main>
+
+  <nav class="app-tabbar" aria-label="Navigation mobile">
+    <a class="{% active 'journal:dashboard' %}" href="{% url 'journal:dashboard' %}"><i data-lucide="house" aria-hidden="true"></i><span>Accueil</span></a>
+    <a class="{% active 'journal:entry_list' 'journal:entry_detail' %}" href="{% url 'journal:entry_list' %}"><i data-lucide="book-heart" aria-hidden="true"></i><span>Journal</span></a>
+    <a class="app-tabbar-new" href="{% url 'journal:entry_create' %}" aria-label="Nouvelle entrée"><i data-lucide="plus" aria-hidden="true"></i></a>
+    <a class="{% active 'journal:memories' %}" href="{% url 'journal:memories' %}"><i data-lucide="images" aria-hidden="true"></i><span>Souvenirs</span></a>
+    <a class="{% active 'journal:reminders' 'journal:reminder_update' %}" href="{% url 'journal:reminders' %}"><i data-lucide="alarm-clock" aria-hidden="true"></i><span>Rappels</span></a>
+  </nav>
 </div>
 {% endblock %}

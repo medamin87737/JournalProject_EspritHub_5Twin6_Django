@@ -1,0 +1,172 @@
+{% extends "front/base.html" %}
+{% load ui %}
+{% block title %}Tableau de bord{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">{{ today|date:"l j F" }}</span>
+    <h1>{{ greeting }}, {{ user|display_name }}</h1>
+    <p class="muted">Un espace calme pour déposer ce qui compte aujourd’hui.</p>
+  </div>
+  {% if streak %}
+  <div class="streak" role="status">
+    <span class="streak-count">{{ streak }}</span>
+    <span><strong>jour{{ streak|pluralize }} d’affilée</strong><small>Série d’écriture en cours</small></span>
+  </div>
+  {% endif %}
+</header>
+
+<div class="dash-grid">
+  <div class="dash-main">
+    <section class="compose-card" aria-labelledby="compose-title">
+      <div class="compose-head">
+        <span class="eyebrow"><i data-lucide="pen-line" aria-hidden="true"></i>Aujourd’hui</span>
+        <h2 id="compose-title">Qu’aimeriez-vous garder de cette journée&nbsp;?</h2>
+      </div>
+      {% if ai_ready %}
+      <div class="ai-prompt-day" data-ai-prompt>
+        <div class="ai-prompt-day-copy">
+          <span class="eyebrow eyebrow-pink"><i data-lucide="sparkles" aria-hidden="true"></i>Prompt du jour</span>
+          <p data-ai-prompt-text>{% if prompt_du_jour %}{{ prompt_du_jour }}{% else %}Cliquez pour générer une question personnelle du jour.{% endif %}</p>
+        </div>
+        <div class="ai-prompt-day-actions">
+          {% if prompt_du_jour %}
+          <a class="btn btn-primary btn-sm" href="{% url 'journal:entry_create' %}?prompt={{ prompt_du_jour|urlencode }}" data-ai-prompt-write><i data-lucide="pen-line" aria-hidden="true"></i>Écrire à partir de ça</a>
+          {% else %}
+          <a class="btn btn-primary btn-sm" href="{% url 'journal:entry_create' %}" data-ai-prompt-write hidden><i data-lucide="pen-line" aria-hidden="true"></i>Écrire à partir de ça</a>
+          {% endif %}
+          <button type="button" class="btn btn-soft btn-sm" data-ai-prompt-refresh data-url="{% url 'journal:ai_prompt' %}"><i data-lucide="refresh-cw" aria-hidden="true"></i>{% if prompt_du_jour %}Autre question{% else %}Générer{% endif %}</button>
+        </div>
+      </div>
+      {% else %}
+      <p class="ai-hint muted small">Ajoutez <code>GROQ_API_KEY</code> dans <code>.env</code> pour le prompt du jour (100% gratuit&nbsp;: <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a>).</p>
+      {% endif %}
+      <a class="compose-prompt" href="{% url 'journal:entry_create' %}">
+        <span>Commencez à écrire librement…</span>
+        <i data-lucide="arrow-right" aria-hidden="true"></i>
+      </a>
+      <div class="compose-foot">
+        <div class="mood-quick" role="group" aria-label="Commencer avec une humeur">
+          {% for value, label in moods %}
+          <a class="mood-quick-item mood-{{ value }}" href="{% url 'journal:entry_create' %}?humeur={{ value }}" title="{{ label }}"><span class="sr-only">Commencer une entrée avec l’humeur </span>{{ label }}</a>
+          {% endfor %}
+        </div>
+        <div class="compose-actions">
+          <a class="btn btn-soft btn-sm" href="{% url 'journal:entry_create' %}#champ-photo"><i data-lucide="image" aria-hidden="true"></i>Photo</a>
+          <a class="btn btn-primary btn-sm" href="{% url 'journal:entry_create' %}#enregistreur"><i data-lucide="mic" aria-hidden="true"></i>Note vocale</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="stat-row" aria-label="Vos chiffres">
+      <div class="stat-tile">
+        <span class="stat-icon"><i data-lucide="book-heart" aria-hidden="true"></i></span>
+        <div><strong>{{ entries_total }}</strong><span>entrée{{ entries_total|pluralize }} au total</span></div>
+      </div>
+      <div class="stat-tile">
+        <span class="stat-icon is-pink"><i data-lucide="calendar-days" aria-hidden="true"></i></span>
+        <div><strong>{{ entries_this_month }}</strong><span>jour{{ entries_this_month|pluralize }} raconté{{ entries_this_month|pluralize }} ce mois-ci</span></div>
+      </div>
+      <div class="stat-tile">
+        <span class="stat-icon is-cherry"><i data-lucide="flame" aria-hidden="true"></i></span>
+        <div><strong>{{ streak }}</strong><span>jour{{ streak|pluralize }} de série</span></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="recent-title">
+      <div class="section-bar">
+        <div>
+          <h2 id="recent-title" class="section-title">Dernières entrées</h2>
+          <p class="muted small">Vos pensées les plus récentes</p>
+        </div>
+        {% if recent_entries %}<a class="link-arrow" href="{% url 'journal:entry_list' %}">Tout voir<i data-lucide="arrow-right" aria-hidden="true"></i></a>{% endif %}
+      </div>
+      {% if recent_entries %}
+      <div class="entry-stack">
+        {% for entry in recent_entries %}{% include "partials/entry_card.html" %}{% endfor %}
+      </div>
+      {% else %}
+      <div class="card empty">
+        <span class="empty-icon"><i data-lucide="notebook-pen" aria-hidden="true"></i></span>
+        <h3>Votre journal est encore vide</h3>
+        <p>Écrivez votre première entrée : quelques lignes, une note vocale ou une photo suffisent.</p>
+        <a class="btn btn-cta" href="{% url 'journal:entry_create' %}"><i data-lucide="plus" aria-hidden="true"></i>Écrire ma première entrée</a>
+      </div>
+      {% endif %}
+    </section>
+  </div>
+
+  <aside class="dash-side" aria-label="Résumé">
+    {% with memory=on_this_day|default:latest_photo %}
+    {% if memory %}
+    <a class="memory-card" href="{{ memory.get_absolute_url }}">
+      {% if memory.photo %}<img src="{% url 'journal:entry_media' memory.pk 'photo' %}" alt="" loading="lazy">{% else %}<img src="{{ STOCK.little_joys }}" alt="" loading="lazy">{% endif %}
+      <div class="memory-card-copy">
+        <span class="eyebrow eyebrow-pink"><i data-lucide="clock-3" aria-hidden="true"></i>{% if on_this_day %}Ce jour-là, en {{ memory.entry_date|date:"Y" }}{% else %}Dernier souvenir en image{% endif %}</span>
+        <h3>{{ memory.title }}</h3>
+        <p>{{ memory.entry_date|date:"j F Y" }}{% if memory.location %} · {{ memory.location }}{% endif %}</p>
+      </div>
+    </a>
+    {% endif %}
+    {% endwith %}
+
+    <section class="card card-pad" aria-labelledby="reminders-title">
+      <div class="card-head">
+        <h2 id="reminders-title" class="card-title"><i data-lucide="alarm-clock" aria-hidden="true"></i>Rappels</h2>
+        <a class="link-arrow" href="{% url 'journal:reminders' %}">Gérer</a>
+      </div>
+      {% if overdue_count %}<p class="badge badge-danger reminder-overdue">{{ overdue_count }} en retard</p>{% endif %}
+      {% if reminders %}
+      <ul class="reminder-mini">
+        {% for reminder in reminders %}
+        <li class="{% if reminder.is_overdue %}is-overdue{% endif %}">
+          <form method="post" action="{% url 'journal:reminder_toggle' reminder.pk %}">
+            {% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
+            <button type="submit" class="check-button" aria-label="Marquer « {{ reminder.title }} » comme terminé"><i data-lucide="check" aria-hidden="true"></i></button>
+          </form>
+          <div>
+            <strong>{{ reminder.title }}</strong>
+            <small>{% if reminder.is_overdue %}En retard · {% endif %}{{ reminder.remind_at|date:"D j M · H:i" }}</small>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted small">Aucun rappel en attente.</p>
+      <a class="btn btn-soft btn-sm btn-block mt-3" href="{% url 'journal:reminders' %}"><i data-lucide="plus" aria-hidden="true"></i>Ajouter un rappel</a>
+      {% endif %}
+    </section>
+
+    <section class="card card-pad mini-calendar" aria-labelledby="calendar-title">
+      <div class="card-head">
+        <h2 id="calendar-title" class="card-title">{{ month_label|capfirst }}</h2>
+        <span class="muted small">{{ entries_this_month }} jour{{ entries_this_month|pluralize }}</span>
+      </div>
+      <div class="cal-grid cal-labels" aria-hidden="true">{% for d in weekday_initials %}<span>{{ d }}</span>{% endfor %}</div>
+      <div class="cal-grid">
+        {% for week in weeks %}{% for day in week %}
+          {% if day.month != today.month %}<span class="cal-day is-out" aria-hidden="true"></span>
+          {% elif day in entry_dates %}<a class="cal-day has-entry{% if day == today %} is-today{% endif %}" href="{% url 'journal:entry_list' %}?jour={{ day|date:'Y-m-d' }}" aria-label="{{ day|date:'j F' }} : voir les entrées">{{ day.day }}</a>
+          {% else %}<span class="cal-day{% if day == today %} is-today{% endif %}">{{ day.day }}</span>{% endif %}
+        {% endfor %}{% endfor %}
+      </div>
+      <p class="cal-legend"><span class="cal-dot" aria-hidden="true"></span>Jour avec au moins une entrée</p>
+    </section>
+
+    {% if week_moods %}
+    <section class="card card-pad" aria-labelledby="mood-title">
+      <h2 id="mood-title" class="card-title">Humeurs des 7 derniers jours</h2>
+      <ul class="mood-bars">
+        {% for row in week_moods %}
+        <li>
+          <span class="mood mood-{{ row.key }}">{{ row.label }}</span>
+          <span class="mood-bar"><i class="mood-{{ row.key }}" style="width: {{ row.percent }}%"></i></span>
+          <span class="mood-bar-value">{{ row.count }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

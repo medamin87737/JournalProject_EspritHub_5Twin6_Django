@@ -1,0 +1,73 @@
+{% extends "front/base.html" %}
+{% block title %}Résumé {{ resume.get_type_display }}{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Fil d’Ariane">
+  <a href="{% url 'journal:resume_list' %}">Résumés</a>
+  <span aria-hidden="true">/</span>
+  <span>{{ resume.get_type_display }}</span>
+</nav>
+
+<header class="page-head">
+  <div>
+    <span class="eyebrow">{{ resume.get_type_display }} · {{ resume.periode_label }}</span>
+    <h1>Résumé</h1>
+    <p class="muted">
+      {{ resume.nb_entrees }} entrée{{ resume.nb_entrees|pluralize }}
+      · {{ resume.get_statut_display }}
+      · source {{ resume.source|default:"local" }}
+      {% if resume.modifie_manuellement %}· <strong>édité manuellement</strong>{% endif %}
+    </p>
+  </div>
+  <div class="page-head-actions">
+    <a class="btn" href="{% url 'journal:resume_edit' resume.pk %}"><i data-lucide="pencil" aria-hidden="true"></i>Éditer</a>
+    <form method="post" action="{% url 'journal:resume_regenerate' resume.pk %}" data-confirm="Régénérer ? Le texte édité sera écrasé.">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-soft"><i data-lucide="refresh-cw" aria-hidden="true"></i>Régénérer</button>
+    </form>
+    <form method="post" action="{% url 'journal:resume_delete' resume.pk %}" data-confirm="Supprimer ce résumé ?">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-ghost"><i data-lucide="trash-2" aria-hidden="true"></i>Supprimer</button>
+    </form>
+  </div>
+</header>
+
+{% if resume.erreur %}
+<p class="flash flash-error" role="alert">{{ resume.erreur }}</p>
+{% endif %}
+
+<div class="resume-detail-grid">
+  <section class="card card-pad" aria-labelledby="resume-content-title">
+    <h2 id="resume-content-title" class="card-title">Récit</h2>
+    <div class="resume-body">{{ resume.contenu|linebreaksbr }}</div>
+  </section>
+
+  <section class="card card-pad" aria-labelledby="resume-emotion-title">
+    <h2 id="resume-emotion-title" class="card-title">Analyse des émotions</h2>
+    {% if analyse %}
+    <div class="resume-emotion-score">
+      <strong>{{ analyse.score|floatformat:0 }}</strong>
+      <span>/ 100</span>
+    </div>
+    <ul class="resume-emotion-facts">
+      <li><span class="muted">Sentiment</span> <strong>{{ analyse.get_sentiment_display }}</strong></li>
+      <li><span class="muted">Émotion principale</span> <strong>{% if mood_label %}{{ mood_label }}{% else %}—{% endif %}</strong></li>
+      <li><span class="muted">Méthode</span> <strong>{{ analyse.details.method|default:"local" }}</strong></li>
+    </ul>
+    {% if breakdown %}
+    <h3 class="card-title" style="margin-top:1.25rem">Répartition</h3>
+    <ul class="mood-bars">
+      {% for row in breakdown %}
+      <li>
+        <span class="mood mood-{{ row.key }}">{{ row.label }}</span>
+        <span class="mood-bar"><i class="mood-{{ row.key }}" style="width: {{ row.percent }}%"></i></span>
+        <span class="mood-bar-value">{{ row.percent }}%</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% else %}
+    <p class="muted">Pas encore d’analyse. Régénérez le résumé.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

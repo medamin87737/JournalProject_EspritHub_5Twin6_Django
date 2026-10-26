@@ -1,0 +1,38 @@
+{% extends "front/base.html" %}
+{% block title %}Personnes{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Module 5</span>
+    <h1>Personnes</h1>
+    <p class="muted">Contacts à associer manuellement aux photos (sans reconnaissance faciale).</p>
+  </div>
+  <a class="btn" href="{% url 'journal:photo_hub' %}"><i data-lucide="arrow-left" aria-hidden="true"></i>Photos</a>
+</header>
+
+<section class="card card-pad" aria-labelledby="new-personne">
+  <h2 id="new-personne" class="card-title">Nouvelle personne</h2>
+  <form method="post" action="{% url 'journal:personne_create' %}">
+    {% csrf_token %}
+    {% include "partials/field.html" with field=form.nom %}
+    {% include "partials/field.html" with field=form.notes %}
+    <button type="submit" class="btn btn-primary"><i data-lucide="plus" aria-hidden="true"></i>Créer</button>
+  </form>
+</section>
+
+{% if personnes %}
+<ul class="personne-list">
+  {% for p in personnes %}
+  <li>
+    <a href="{{ p.get_absolute_url }}"><strong>{{ p.nom }}</strong></a>
+    <span class="muted small">{{ p.visages.count }} visage{{ p.visages.count|pluralize }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="card empty">
+  <h3>Aucune personne</h3>
+  <p>Créez « Maman », « Ami », etc., puis assignez-les sur une photo.</p>
+</div>
+{% endif %}
+{% endblock %}

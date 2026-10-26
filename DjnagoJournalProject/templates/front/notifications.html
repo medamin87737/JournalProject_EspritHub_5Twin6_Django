@@ -1,0 +1,51 @@
+{% extends "front/base.html" %}
+{% block title %}Notifications{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Centre de notifications</span>
+    <h1>Notifications</h1>
+    <p class="muted">{% if unread_count %}{{ unread_count }} non lue{{ unread_count|pluralize }}.{% else %}Tout est à jour.{% endif %}</p>
+  </div>
+  <div class="page-head-actions">
+    {% if unread_count %}
+    <form method="post" action="{% url 'journal:notifications_read_all' %}">
+      {% csrf_token %}
+      <button type="submit" class="btn"><i data-lucide="check-check" aria-hidden="true"></i>Tout marquer comme lu</button>
+    </form>
+    {% endif %}
+    <a class="btn" href="{% url 'journal:reminders' %}"><i data-lucide="alarm-clock" aria-hidden="true"></i>Rappels</a>
+  </div>
+</header>
+
+{% if page_obj.object_list %}
+<ul class="reminder-list">
+  {% for notif in page_obj.object_list %}
+  <li class="reminder-item{% if not notif.lue %} is-overdue{% endif %}">
+    <span class="stat-icon{% if notif.type == 'rappel' %} is-cherry{% endif %}"><i data-lucide="{% if notif.type == 'rappel' %}alarm-clock{% elif notif.type == 'vocale' %}mic{% elif notif.type == 'photo' %}image{% else %}bell{% endif %}" aria-hidden="true"></i></span>
+    <div class="reminder-body">
+      <strong>{{ notif.message }}</strong>
+      <span class="reminder-when">
+        <span class="badge no-dot">{{ notif.get_type_display }}</span>
+        {{ notif.created_at|date:"j F Y · H:i" }}
+        {% if not notif.lue %}<span class="badge badge-info">Nouvelle</span>{% endif %}
+      </span>
+    </div>
+    {% if not notif.lue %}
+    <form method="post" action="{% url 'journal:notification_read' notif.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-sm">Lu</button>
+    </form>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% include "partials/pagination.html" %}
+{% else %}
+<div class="card empty">
+  <span class="empty-icon"><i data-lucide="bell-off" aria-hidden="true"></i></span>
+  <h3>Aucune notification</h3>
+  <p>Les rappels quotidiens et les alertes des autres modules apparaîtront ici.</p>
+</div>
+{% endif %}
+{% endblock %}

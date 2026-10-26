@@ -1,0 +1,20 @@
+{% extends "front/base.html" %}
+{% block title %}Entrée verrouillée{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Fil d’Ariane">
+  <a href="{% url 'journal:entry_list' %}"><i data-lucide="arrow-left" aria-hidden="true"></i>Mon journal</a>
+</nav>
+<div class="narrow confirm-page">
+  <div class="card card-pad form-stack" style="text-align:center">
+    <span class="empty-icon" style="margin:0 auto"><i data-lucide="lock" aria-hidden="true"></i></span>
+    <h1>{{ entry.title }}</h1>
+    <p class="muted">Cette entrée est protégée. Saisissez votre code PIN pour la lire durant cette session.</p>
+    {% include "partials/form_errors.html" %}
+    <form method="post" class="form-stack" novalidate>
+      {% csrf_token %}
+      {% include "partials/field.html" with field=form.pin icon="key-round" toggle=True %}
+      <button type="submit" class="btn btn-primary btn-block"><i data-lucide="unlock" aria-hidden="true"></i>Déverrouiller</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

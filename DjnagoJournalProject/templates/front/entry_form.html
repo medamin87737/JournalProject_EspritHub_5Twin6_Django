@@ -1,0 +1,149 @@
+{% extends "front/base.html" %}
+{% block title %}{% if is_edit %}Modifier « {{ entry.title }} »{% else %}Nouvelle entrée{% endif %}{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Fil d’Ariane">
+  {% if is_edit %}
+  <a href="{{ entry.get_absolute_url }}"><i data-lucide="arrow-left" aria-hidden="true"></i>Retour à l’entrée</a>
+  {% else %}
+  <a href="{% url 'journal:entry_list' %}"><i data-lucide="arrow-left" aria-hidden="true"></i>Mon journal</a>
+  {% endif %}
+</nav>
+
+<header class="page-head">
+  <div>
+    <span class="eyebrow">{% if is_edit %}Modification{% else %}{{ today|date:"l j F" }}{% endif %}</span>
+    <h1>{% if is_edit %}Modifier l’entrée{% else %}Nouvelle entrée{% endif %}</h1>
+    <p class="muted">Les champs marqués d’un <span class="req">*</span> sont obligatoires. Ajoutez au moins un texte ou une note vocale.</p>
+  </div>
+</header>
+
+{% include "partials/form_errors.html" %}
+
+<form method="post" enctype="multipart/form-data" class="entry-form" data-guard data-loading novalidate>
+  {% csrf_token %}
+  <div class="entry-form-main card card-pad">
+    {% include "partials/field.html" with field=form.title %}
+
+    <fieldset class="field mood-picker{% if form.mood.errors %} has-error{% endif %}">
+      <legend class="field-label">Humeur</legend>
+      <div class="mood-options">
+        {% for radio in form.mood %}
+        <label class="mood-option{% if radio.data.value %} mood-{{ radio.data.value }}{% else %} is-none{% endif %}">
+          {{ radio.tag }}<span>{{ radio.choice_label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <section class="recorder" id="enregistreur" data-recorder
+      data-audio-input="{{ form.audio.id_for_label }}"
+      data-text-input="{{ form.content.id_for_label }}"
+      {% if voice_ready %}data-transcribe-url="{% url 'journal:ai_transcribe' %}"{% endif %}
+      aria-labelledby="recorder-title">
+      <div class="recorder-head">
+        <span class="recorder-icon"><i data-lucide="mic" aria-hidden="true"></i></span>
+        <div>
+          <h2 id="recorder-title" class="recorder-title">Note vocale</h2>
+          <p class="muted small" data-rec-status role="status" aria-live="polite">Enregistrez votre voix directement depuis le navigateur.</p>
+        </div>
+        <span class="recorder-timer" data-rec-timer aria-label="Durée de l’enregistrement">00:00</span>
+      </div>
+      <div class="recorder-controls">
+        <button type="button" class="btn btn-primary" data-rec-start><i data-lucide="mic" aria-hidden="true"></i>Enregistrer</button>
+        <button type="button" class="btn btn-cta recorder-stop" data-rec-stop hidden><span class="rec-dot" aria-hidden="true"></span>Arrêter</button>
+        <button type="button" class="btn btn-ghost" data-rec-discard hidden><i data-lucide="trash-2" aria-hidden="true"></i>Supprimer l’enregistrement</button>
+        <label class="check-label recorder-dictate">
+          <input type="checkbox" class="check" data-rec-fill-content {% if voice_ready %}checked{% endif %} {% if not voice_ready %}disabled{% endif %}>
+          <span>Remplir le contenu avec la transcription complète (Whisper)</span>
+        </label>
+      </div>
+      <audio class="recorder-player" data-rec-player controls hidden></audio>
+      <p class="alert alert-warning small" data-rec-unsupported hidden><i data-lucide="mic-off" aria-hidden="true"></i><span class="alert-body">L’enregistrement n’est pas pris en charge ici. Vous pouvez importer un fichier audio dans la section « Médias ».</span></p>
+      {% if voice_ready %}
+      <p class="help"><i data-lucide="sparkles" aria-hidden="true"></i> À l’arrêt : Groq Whisper transcrit <strong>tout</strong> l’audio et remplit le champ Contenu (FR / AR / EN).</p>
+      {% else %}
+      <p class="help muted">Pour remplir le contenu auto, ajoutez <code>GROQ_API_KEY</code> — <a href="https://console.groq.com/keys" target="_blank" rel="noopener">clé 100% gratuite</a>.</p>
+      {% endif %}
+    </section>
+
+    {% include "partials/field.html" with field=form.content extra_class="field-writing" %}
+
+    <section class="ai-assist" data-ai-form
+      data-url-aide="{% url 'journal:ai_aide' %}"
+      data-url-tags="{% url 'journal:ai_tags' %}"
+      data-url-mood="{% url 'journal:ai_mood' %}"
+      {% if not ai_ready %}data-ai-off{% endif %}
+      aria-labelledby="ai-assist-title">
+      <div class="ai-assist-head">
+        <span class="ai-assist-icon"><i data-lucide="sparkles" aria-hidden="true"></i></span>
+        <div>
+          <h2 id="ai-assist-title" class="card-title">Aide Gemini</h2>
+          <p class="muted small">{% if ai_ready %}Suggestions réelles à partir de votre texte — vous validez avant d’appliquer.{% else %}Ajoutez <code>GROQ_API_KEY</code> (<a href="https://console.groq.com/keys" target="_blank" rel="noopener">100% gratuit, sans CB</a>) pour activer l’IA.{% endif %}</p>
+        </div>
+      </div>
+      <div class="ai-assist-actions">
+        <button type="button" class="btn btn-soft btn-sm" data-ai-action="aide" {% if not ai_ready %}disabled{% endif %}><i data-lucide="lightbulb" aria-hidden="true"></i>3 pistes d’écriture</button>
+        <button type="button" class="btn btn-soft btn-sm" data-ai-action="tags" {% if not ai_ready %}disabled{% endif %}><i data-lucide="tags" aria-hidden="true"></i>Suggérer des tags</button>
+        <button type="button" class="btn btn-soft btn-sm" data-ai-action="mood" {% if not ai_ready %}disabled{% endif %}><i data-lucide="heart-pulse" aria-hidden="true"></i>Détecter l’humeur</button>
+      </div>
+      <p class="ai-assist-status muted small" data-ai-status role="status" aria-live="polite" hidden></p>
+      <ul class="ai-assist-list" data-ai-results hidden></ul>
+    </section>
+  </div>
+
+  <aside class="entry-form-side">
+    <section class="card card-pad form-stack">
+      <h2 class="card-title">Détails</h2>
+      {% include "partials/field.html" with field=form.entry_date %}
+      {% include "partials/field.html" with field=form.categorie %}
+      {% include "partials/field.html" with field=form.location icon="map-pin" %}
+      {% include "partials/field.html" with field=form.tags_input icon="tag" %}
+    </section>
+
+    <section class="card card-pad form-stack">
+      <h2 class="card-title"><i data-lucide="lock-keyhole" aria-hidden="true"></i> Verrouillage</h2>
+      <p class="muted small">Protégez une entrée sensible avec un PIN. Vous le saisirez à chaque session pour la relire.</p>
+      {% include "partials/field.html" with field=form.pin icon="key-round" toggle=True %}
+      {% if form.clear_pin %}{% include "partials/field.html" with field=form.clear_pin %}{% endif %}
+    </section>
+
+    <section class="card card-pad form-stack" id="champ-photo">
+      <h2 class="card-title">Médias</h2>
+      {% if is_edit and entry.photo %}
+      <figure class="current-media">
+        <img src="{% url 'journal:entry_media' entry.pk 'photo' %}" alt="Photo actuelle">
+        <figcaption class="small muted">Photo actuelle</figcaption>
+      </figure>
+      {% include "partials/field.html" with field=form.remove_photo %}
+      {% endif %}
+      <div class="field{% if form.photo.errors %} has-error{% endif %}">
+        <label for="{{ form.photo.id_for_label }}">{% if is_edit and entry.photo %}Remplacer la photo{% else %}Photo{% endif %}</label>
+        <input type="file" name="{{ form.photo.html_name }}" id="{{ form.photo.id_for_label }}" class="file-input" accept="image/*" data-preview-input="photo-preview">
+        <div class="help">{{ form.photo.help_text }}</div>
+        {% for error in form.photo.errors %}<p class="field-error" role="alert"><i data-lucide="circle-alert" aria-hidden="true"></i>{{ error }}</p>{% endfor %}
+        <figure class="photo-preview" id="photo-preview" hidden><img alt="Aperçu de la photo sélectionnée"></figure>
+      </div>
+      {% if is_edit and entry.audio %}
+      <div class="current-media">
+        <audio controls preload="none" src="{% url 'journal:entry_media' entry.pk 'audio' %}"></audio>
+        <p class="small muted">Note vocale actuelle</p>
+      </div>
+      {% include "partials/field.html" with field=form.remove_audio %}
+      {% endif %}
+      <div class="field{% if form.audio.errors %} has-error{% endif %}">
+        <label for="{{ form.audio.id_for_label }}">{% if is_edit and entry.audio %}Remplacer la note vocale{% else %}Fichier audio{% endif %}</label>
+        <input type="file" name="{{ form.audio.html_name }}" id="{{ form.audio.id_for_label }}" class="file-input" accept="audio/*">
+        <div class="help">{{ form.audio.help_text }}</div>
+        {% for error in form.audio.errors %}<p class="field-error" role="alert"><i data-lucide="circle-alert" aria-hidden="true"></i>{{ error }}</p>{% endfor %}
+      </div>
+    </section>
+  </aside>
+
+  <div class="form-actions entry-form-actions">
+    <a class="btn btn-ghost" href="{% if is_edit %}{{ entry.get_absolute_url }}{% else %}{% url 'journal:entry_list' %}{% endif %}">Annuler</a>
+    <button type="submit" class="btn btn-cta btn-lg" data-loading-label="Enregistrement…">
+      <span class="spinner" aria-hidden="true"></span><i data-lucide="check" aria-hidden="true"></i><span data-label>{% if is_edit %}Enregistrer les modifications{% else %}Enregistrer l’entrée{% endif %}</span>
+    </button>
+  </div>
+</form>
+{% endblock %}
