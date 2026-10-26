@@ -17,50 +17,79 @@
 </header>
 
 {% if total_count %}
-<form class="toolbar" method="get" role="search" aria-label="Filtrer mon journal">
-  <div class="toolbar-search">
-    <label class="sr-only" for="filter-q">Rechercher</label>
-    <i data-lucide="search" aria-hidden="true"></i>
-    <input id="filter-q" class="input" type="search" name="q" value="{{ filters.q }}" placeholder="Un mot, un lieu, une étiquette…">
+<form class="journal-search" method="get" role="search" aria-label="Filtrer mon journal" data-filter-shell{% if has_filters %} data-filters-open{% endif %}>
+  <div class="journal-search-bar">
+    <div class="journal-search-field">
+      <label class="sr-only" for="filter-q">Rechercher</label>
+      <i data-lucide="search" aria-hidden="true"></i>
+      <input id="filter-q" class="input" type="search" name="q" value="{{ filters.q }}" placeholder="Rechercher un mot, un lieu, une étiquette…">
+    </div>
+    <button type="button" class="btn journal-filter-toggle{% if has_filters %} is-active{% endif %}" data-filter-toggle aria-expanded="{% if has_filters %}true{% else %}false{% endif %}" aria-controls="journal-filters-panel">
+      <i data-lucide="sliders-horizontal" aria-hidden="true"></i>
+      <span>Filtres</span>
+      <i data-lucide="chevron-down" class="journal-filter-chevron" aria-hidden="true"></i>
+    </button>
+    <button type="submit" class="btn btn-primary journal-search-submit"><i data-lucide="search" aria-hidden="true"></i><span class="hide-sm">Chercher</span></button>
   </div>
-  <div class="toolbar-filters">
-    <label class="sr-only" for="filter-mood">Humeur</label>
-    <select id="filter-mood" class="input select" name="humeur" data-autosubmit>
-      <option value="">Toutes les humeurs</option>
-      {% for value, label in moods %}<option value="{{ value }}" {% if filters.humeur == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select>
-    <label class="sr-only" for="filter-cat">Catégorie</label>
-    <select id="filter-cat" class="input select" name="categorie" data-autosubmit>
-      <option value="">Toutes les catégories</option>
-      {% for value, label in categories %}<option value="{{ value }}" {% if filters.categorie == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select>
-    <label class="sr-only" for="filter-month">Mois</label>
-    <select id="filter-month" class="input select" name="mois" data-autosubmit>
-      <option value="">Tous les mois</option>
-      {% for option in month_options %}<option value="{{ option.value }}" {% if filters.mois == option.value %}selected{% endif %}>{{ option.label }}</option>{% endfor %}
-    </select>
-    <label class="sr-only" for="filter-media">Type de contenu</label>
-    <select id="filter-media" class="input select" name="media" data-autosubmit>
-      <option value="">Tous les contenus</option>
-      <option value="photo" {% if filters.media == 'photo' %}selected{% endif %}>Avec photo</option>
-      <option value="audio" {% if filters.media == 'audio' %}selected{% endif %}>Avec note vocale</option>
-      <option value="texte" {% if filters.media == 'texte' %}selected{% endif %}>Texte seul</option>
-      <option value="verrouille" {% if filters.media == 'verrouille' %}selected{% endif %}>Verrouillées</option>
-    </select>
-    <label class="sr-only" for="filter-order">Tri</label>
-    <select id="filter-order" class="input select" name="tri" data-autosubmit>
-      <option value="recent" {% if filters.tri == 'recent' %}selected{% endif %}>Plus récentes</option>
-      <option value="ancien" {% if filters.tri == 'ancien' %}selected{% endif %}>Plus anciennes</option>
-    </select>
+
+  <div class="journal-filters-panel" id="journal-filters-panel" data-filter-panel {% if not has_filters %}hidden{% endif %}>
+    <div class="journal-filters-grid">
+      <div class="journal-filter-field">
+        <label for="filter-mood">Humeur</label>
+        <select id="filter-mood" class="input select" name="humeur">
+          <option value="">Toutes</option>
+          {% for value, label in moods %}<option value="{{ value }}" {% if filters.humeur == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="journal-filter-field">
+        <label for="filter-cat">Catégorie</label>
+        <select id="filter-cat" class="input select" name="categorie">
+          <option value="">Toutes</option>
+          {% for value, label in categories %}<option value="{{ value }}" {% if filters.categorie == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="journal-filter-field">
+        <label for="filter-month">Mois</label>
+        <select id="filter-month" class="input select" name="mois">
+          <option value="">Tous</option>
+          {% for option in month_options %}<option value="{{ option.value }}" {% if filters.mois == option.value %}selected{% endif %}>{{ option.label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="journal-filter-field">
+        <label for="filter-media">Contenu</label>
+        <select id="filter-media" class="input select" name="media">
+          <option value="">Tous</option>
+          <option value="photo" {% if filters.media == 'photo' %}selected{% endif %}>Avec photo</option>
+          <option value="audio" {% if filters.media == 'audio' %}selected{% endif %}>Avec note vocale</option>
+          <option value="texte" {% if filters.media == 'texte' %}selected{% endif %}>Texte seul</option>
+          <option value="verrouille" {% if filters.media == 'verrouille' %}selected{% endif %}>Verrouillées</option>
+        </select>
+      </div>
+      <div class="journal-filter-field">
+        <label for="filter-order">Tri</label>
+        <select id="filter-order" class="input select" name="tri">
+          <option value="recent" {% if filters.tri == 'recent' %}selected{% endif %}>Plus récentes</option>
+          <option value="ancien" {% if filters.tri == 'ancien' %}selected{% endif %}>Plus anciennes</option>
+        </select>
+      </div>
+    </div>
     {% if filters.jour %}<input type="hidden" name="jour" value="{{ filters.jour }}">{% endif %}
-    <button type="submit" class="btn btn-primary"><i data-lucide="list-filter" aria-hidden="true"></i>Filtrer</button>
+    <div class="journal-filters-actions">
+      <a class="btn btn-ghost btn-sm" href="{% url 'journal:entry_list' %}"><i data-lucide="rotate-ccw" aria-hidden="true"></i>Réinitialiser</a>
+      <button type="submit" class="btn btn-cta btn-sm"><i data-lucide="check" aria-hidden="true"></i>Appliquer</button>
+    </div>
   </div>
 </form>
+
 {% if has_filters %}
 <div class="filter-summary">
   <span class="muted small">{{ page_obj.paginator.count }} résultat{{ page_obj.paginator.count|pluralize }}</span>
   {% if filters.jour %}<a class="chip" href="{% query jour=None page=None %}">Jour : {{ filters.jour }}<i data-lucide="x" aria-hidden="true"></i><span class="sr-only">Retirer ce filtre</span></a>{% endif %}
-  <a class="link-arrow" href="{% url 'journal:entry_list' %}"><i data-lucide="rotate-ccw" aria-hidden="true"></i>Réinitialiser les filtres</a>
+  {% if filters.q %}<span class="chip is-soft">« {{ filters.q }} »</span>{% endif %}
+  {% if filters.humeur %}<span class="chip is-soft">Humeur</span>{% endif %}
+  {% if filters.categorie %}<span class="chip is-soft">Catégorie</span>{% endif %}
+  {% if filters.mois %}<span class="chip is-soft">Mois</span>{% endif %}
+  {% if filters.media %}<span class="chip is-soft">Contenu</span>{% endif %}
 </div>
 {% endif %}
 {% endif %}
