@@ -26,6 +26,7 @@ from .forms import (
     AlbumForm,
     EntryForm,
     PersonneForm,
+    PersonneFusionForm,
     PhotoAlbumForm,
     PhotoUploadForm,
     RappelQuotidienForm,
@@ -41,6 +42,7 @@ from .models import (
     AnalyseEmotion,
     EntreeJournal,
     ImageGeneree,
+    MusiqueGeneree,
     NoteVocale,
     Notification,
     Personne,
@@ -52,6 +54,7 @@ from .models import (
 )
 from . import photo_service
 from . import resume_service
+from . import music_ai
 from .voice_jobs import start_for_entry
 
 MOOD_ORDER = [choice.value for choice in EntreeJournal.Mood]
@@ -1249,8 +1252,25 @@ def photo_upload(request):
         photo.source = 'upload'
         if not photo.titre and photo.image:
             photo.titre = photo.image.name.rsplit('/', 1)[-1]
+        # Compression avant sauvegarde
+        if request.FILES.get('image'):
+            try:
+                compressed = photo_service.compress_and_save(request.FILES['image'])
+                from django.core.files.base import ContentFile
+                photo.image.save(
+                    photo.image.name or 'photo.jpg',
+                    ContentFile(compressed),
+                    save=False,
+                )
+            except Exception:
+                pass  # On garde l'original si la compression échoue
         photo.save()
-        messages.success(request, 'Photo ajoutée.')
+        # Lancer la détection automatique
+        try:
+            photo_service.detect_faces(photo, notify=True)
+        except Exception:
+            pass  # La détection échoue silencieusement — pas bloquant
+        messages.success(request, 'Photo ajoutée et analyse lancée.')
         return redirect(photo)
     messages.error(request, 'Upload impossible — vérifiez le fichier.')
     return redirect('journal:photo_hub')
@@ -1309,8 +1329,10 @@ def photo_update_meta(request, pk):
 def photo_detect(request, pk):
     photo = get_object_or_404(Photo, pk=pk, author=request.user)
     try:
-        photo_service.detect_faces(photo, notify=True)
-        messages.info(request, 'Détection locale terminée (sans IA — 0 visage auto).')
+        visages = photo_service.detect_faces(photo, notify=True)
+        n = len(visages)
+        named = sum(1 for v in visages if v.personne)
+        messages.info(request, f'{n} visage(s) détecté(s){f" — {named} reconnu(s)" if named else ""}.')
     except Exception as exc:
         messages.error(request, f'Détection impossible : {exc}')
     return redirect(photo)
@@ -1384,7 +1406,7 @@ def personne_list(request):
 @member_required
 @require_POST
 def personne_create(request):
-    form = PersonneForm(request.POST)
+    form = PersonneForm(request.POST, request.FILES)
     if form.is_valid():
         obj = form.save(commit=False)
         obj.author = request.user
@@ -1401,18 +1423,65 @@ def personne_detail(request, pk):
     visages = personne.visages.select_related('photo').order_by('-created_at')
     photos = Photo.objects.filter(author=request.user, visages__personne=personne).distinct()
     if request.method == 'POST':
-        form = PersonneForm(request.POST, instance=personne)
+        form = PersonneForm(request.POST, request.FILES, instance=personne)
         if form.is_valid():
             form.save()
             messages.success(request, 'Personne mise à jour.')
             return redirect(personne)
     else:
         form = PersonneForm(instance=personne)
+    fusion_form = PersonneFusionForm(request.user, personne.pk)
     return render(
         request,
         'front/personne_detail.html',
-        {'personne': personne, 'form': form, 'visages': visages, 'photos': photos},
+        {
+            'personne': personne,
+            'form': form,
+            'fusion_form': fusion_form,
+            'visages': visages,
+            'photos': photos,
+            'has_biometric': bool(personne.encoding_ref or visages.filter(encoding__isnull=False).exclude(encoding=[]).exists()),
+        },
     )
+
+
+@member_required
+@require_POST
+def personne_merge(request, pk):
+    """Fusionne la personne courante dans une autre (bonus)."""
+    personne = get_object_or_404(Personne, pk=pk, author=request.user)
+    form = PersonneFusionForm(request.user, personne.pk, request.POST)
+    if form.is_valid():
+        cible = form.cleaned_data['cible']
+        photo_service.merge_personnes(personne, cible)
+        messages.success(request, f'Fusionné dans « {cible.nom} ».')
+        return redirect(cible)
+    messages.error(request, 'Fusion impossible.')
+    return redirect(personne)
+
+
+@member_required
+@require_POST
+def personne_delete_biometrie(request, pk):
+    """Supprime les données biométriques (RGPD)."""
+    personne = get_object_or_404(Personne, pk=pk, author=request.user)
+    photo_service.delete_biometric_data(personne)
+    messages.success(request, 'Données biométriques supprimées.')
+    return redirect(personne)
+
+
+@member_required
+def personne_media(request, pk):
+    """Sert la photo (avatar) d'une personne."""
+    personne = get_object_or_404(Personne, pk=pk, author=request.user)
+    if not personne.photo:
+        raise Http404
+    try:
+        handle = personne.photo.open('rb')
+    except FileNotFoundError as exc:
+        raise Http404 from exc
+    content_type = mimetypes.guess_type(personne.photo.name)[0] or 'image/jpeg'
+    return FileResponse(handle, content_type=content_type)
 
 
 @member_required

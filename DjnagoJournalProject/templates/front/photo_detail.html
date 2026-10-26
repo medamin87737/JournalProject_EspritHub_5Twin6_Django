@@ -1,7 +1,7 @@
 {% extends "front/base.html" %}
 {% block title %}{{ photo.titre|default:"Photo" }}{% endblock %}
 {% block content %}
-<nav class="breadcrumb" aria-label="Fil d’Ariane">
+<nav class="breadcrumb" aria-label="Fil d'Ariane">
   <a href="{% url 'journal:photo_hub' %}">Photos</a>
   <span aria-hidden="true">/</span>
   <span>{{ photo.titre|default:"Détail" }}</span>
@@ -19,9 +19,9 @@
   <div class="page-head-actions">
     <form method="post" action="{% url 'journal:photo_detect' photo.pk %}">
       {% csrf_token %}
-      <button type="submit" class="btn btn-soft"><i data-lucide="scan-face" aria-hidden="true"></i>Lancer détection (stub)</button>
+      <button type="submit" class="btn btn-soft"><i data-lucide="scan-face" aria-hidden="true"></i>Détecter les visages</button>
     </form>
-    <form method="post" action="{% url 'journal:photo_delete' photo.pk %}" data-confirm="Retirer cette photo de l’index ?">
+    <form method="post" action="{% url 'journal:photo_delete' photo.pk %}" data-confirm="Retirer cette photo de l'index ?">
       {% csrf_token %}
       <button type="submit" class="btn btn-ghost"><i data-lucide="trash-2" aria-hidden="true"></i>Supprimer</button>
     </form>
@@ -35,13 +35,20 @@
 <div class="photo-detail-grid">
   <figure class="photo-stage">
     {% if photo.has_file %}
-    <img src="{% url 'journal:photo_media' photo.pk %}" alt="{{ photo.titre }}">
+    <img src="{% url 'journal:photo_media' photo.pk %}" alt="{{ photo.titre }}" id="photo-img">
     {% for v in visages %}
-    <span class="face-box{% if v.personne %} is-named{% endif %}" style="left:{{ v.x }}%;top:{{ v.y }}%;width:{{ v.largeur }}%;height:{{ v.hauteur }}%;" title="{{ v.personne.nom|default:'Non identifié' }}"></span>
+    <span class="face-box{% if v.personne %} is-named{% endif %}"
+          style="left:{{ v.x }}%;top:{{ v.y }}%;width:{{ v.largeur }}%;height:{{ v.hauteur }}%;"
+          title="{{ v.personne.nom|default:'Non identifié' }}">
+      {% if v.personne %}
+      <span class="face-label">{{ v.personne.nom }}</span>
+      {% endif %}
+    </span>
     {% endfor %}
     {% else %}
     <p class="muted">Fichier introuvable.</p>
     {% endif %}
+    {% if visages %}<p class="muted small" style="margin-top:.5rem">{{ visages|length }} visage{{ visages|length|pluralize }} détecté{{ visages|length|pluralize }}</p>{% endif %}
   </figure>
 
   <div class="photo-side">
@@ -57,12 +64,16 @@
 
     <section class="card card-pad">
       <h2 class="card-title">Visages</h2>
-      <p class="muted small">Sans IA : ajoutez une zone manuellement, puis assignez une personne.</p>
       {% for v in visages %}
       <div class="face-row">
         <div>
-          <strong>{% if v.personne %}{{ v.personne.nom }}{% else %}Non identifié{% endif %}</strong>
-          <small class="muted">{% if v.est_manuel %}manuel{% else %}auto{% endif %} · {{ v.largeur|floatformat:0 }}×{{ v.hauteur|floatformat:0 }}%</small>
+          {% if v.personne and v.personne.photo %}
+          <img class="face-row-avatar" src="{% url 'journal:personne_media' v.personne.pk %}" alt="{{ v.personne.nom }}" loading="lazy">
+          {% endif %}
+          <div>
+            <strong>{% if v.personne %}{{ v.personne.nom }}{% else %}Non identifié{% endif %}</strong>
+            <small class="muted">{% if v.est_manuel %}manuel{% else %}OpenCV{% endif %} · {{ v.largeur|floatformat:0 }}×{{ v.hauteur|floatformat:0 }}%</small>
+          </div>
         </div>
         <form method="post" action="{% url 'journal:visage_assign' v.pk %}" class="face-assign">
           {% csrf_token %}
@@ -76,14 +87,15 @@
         </form>
         <form method="post" action="{% url 'journal:visage_delete' v.pk %}">
           {% csrf_token %}
-          <button type="submit" class="btn btn-ghost btn-sm" aria-label="Supprimer"><i data-lucide="x" aria-hidden="true"></i></button>
+          <button type="submit" class="btn btn-ghost btn-sm" aria-label="Supprimer ce visage"><i data-lucide="x" aria-hidden="true"></i></button>
         </form>
       </div>
       {% empty %}
-      <p class="muted small">Aucun visage pour l’instant.</p>
+      <p class="muted small">Aucun visage. Cliquez « Détecter » ou ajoutez manuellement.</p>
       {% endfor %}
 
-      <h3 class="card-title" style="margin-top:1rem">Ajouter un visage</h3>
+      <h3 class="card-title" style="margin-top:1rem">Ajouter un visage manuellement</h3>
+      <p class="muted small">Entrez les coordonnées en % de la taille de l'image (haut-gauche = 0,0).</p>
       <form method="post" action="{% url 'journal:photo_add_face' photo.pk %}" class="face-add-form">
         {% csrf_token %}
         {% include "partials/field.html" with field=visage_form.personne %}

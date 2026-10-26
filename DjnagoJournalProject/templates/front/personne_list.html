@@ -5,32 +5,41 @@
   <div>
     <span class="eyebrow">Module 5</span>
     <h1>Personnes</h1>
-    <p class="muted">Contacts à associer manuellement aux photos (sans reconnaissance faciale).</p>
+    <p class="muted">{{ personnes|length }} personne{{ personnes|length|pluralize }} dans votre journal.</p>
   </div>
   <a class="btn" href="{% url 'journal:photo_hub' %}"><i data-lucide="arrow-left" aria-hidden="true"></i>Photos</a>
 </header>
 
 <section class="card card-pad" aria-labelledby="new-personne">
   <h2 id="new-personne" class="card-title">Nouvelle personne</h2>
-  <form method="post" action="{% url 'journal:personne_create' %}">
+  <form method="post" action="{% url 'journal:personne_create' %}" enctype="multipart/form-data">
     {% csrf_token %}
-    {% include "partials/field.html" with field=form.nom %}
-    {% include "partials/field.html" with field=form.notes %}
+    <div class="form-grid">
+      {% include "partials/field.html" with field=form.nom %}
+      {% include "partials/field.html" with field=form.notes %}
+    </div>
+    {% include "partials/field.html" with field=form.photo %}
     <button type="submit" class="btn btn-primary"><i data-lucide="plus" aria-hidden="true"></i>Créer</button>
   </form>
 </section>
 
 {% if personnes %}
-<ul class="personne-list">
+<div class="personne-cards" style="margin-top:1.5rem">
   {% for p in personnes %}
-  <li>
-    <a href="{{ p.get_absolute_url }}"><strong>{{ p.nom }}</strong></a>
+  <a class="personne-card" href="{{ p.get_absolute_url }}">
+    {% if p.photo %}
+    <img class="personne-card-avatar" src="{% url 'journal:personne_media' p.pk %}" alt="{{ p.nom }}" loading="lazy">
+    {% else %}
+    <span class="personne-card-avatar-placeholder"><i data-lucide="user-round" aria-hidden="true"></i></span>
+    {% endif %}
+    <strong>{{ p.nom }}</strong>
     <span class="muted small">{{ p.visages.count }} visage{{ p.visages.count|pluralize }}</span>
-  </li>
+  </a>
   {% endfor %}
-</ul>
+</div>
 {% else %}
 <div class="card empty">
+  <span class="empty-icon"><i data-lucide="users-round" aria-hidden="true"></i></span>
   <h3>Aucune personne</h3>
   <p>Créez « Maman », « Ami », etc., puis assignez-les sur une photo.</p>
 </div>

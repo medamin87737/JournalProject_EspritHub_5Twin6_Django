@@ -193,10 +193,39 @@ class ResumeEditForm(StyledFormMixin, forms.ModelForm):
 
 
 class PersonneForm(StyledFormMixin, forms.ModelForm):
+    consentement_biometrique = forms.BooleanField(
+        label="J'accepte la reconnaissance faciale sur mes photos",
+        required=False,
+        help_text='Obligatoire pour activer la détection automatique de cette personne.',
+    )
+
     class Meta:
         model = Personne
-        fields = ('nom', 'notes')
-        widgets = {'notes': forms.Textarea(attrs={'rows': 3})}
+        fields = ('nom', 'notes', 'photo')
+        widgets = {
+            'notes': forms.Textarea(attrs={'rows': 3}),
+            'photo': forms.FileInput(attrs={'accept': 'image/*'}),
+        }
+        help_texts = {'photo': 'Photo de référence (avatar) — JPG, PNG ou WebP.'}
+
+    def clean_photo(self):
+        photo = self.cleaned_data.get('photo')
+        if photo and hasattr(photo, 'size') and photo.size > 5 * 1024 * 1024:
+            raise forms.ValidationError('La photo dépasse 5 Mo.')
+        return photo
+
+
+class PersonneFusionForm(StyledFormMixin, forms.Form):
+    """Fusion de deux personnes (bonus)."""
+    cible = forms.ModelChoiceField(
+        label='Fusionner avec',
+        queryset=Personne.objects.none(),
+        help_text='La personne sélectionnée absorbe tous les visages de la personne courante.',
+    )
+
+    def __init__(self, user, exclude_pk, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['cible'].queryset = Personne.objects.filter(author=user).exclude(pk=exclude_pk)
 
 
 class AlbumForm(StyledFormMixin, forms.ModelForm):

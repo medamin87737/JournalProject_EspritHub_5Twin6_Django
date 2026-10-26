@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('journal', '0009_sync_model_state'),
+        ('journal', '0006_photo_personne_visage'),
     ]
 
     operations = [

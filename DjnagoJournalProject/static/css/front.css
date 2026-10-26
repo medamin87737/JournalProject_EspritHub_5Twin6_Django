@@ -760,10 +760,55 @@ img.voice-speaker-avatar { display: block; background: #E2E8F0; }
   padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-md);
   background: var(--surface);
 }
+
+/* Avatars personne */
+.personne-avatar {
+  width: 72px; height: 72px; border-radius: 50%; object-fit: cover;
+  border: 2px solid var(--border); flex-shrink: 0;
+}
+.personne-avatar-placeholder {
+  width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--sand); border: 2px solid var(--border); color: var(--text-muted); flex-shrink: 0;
+}
+.page-head-avatar { display: flex; align-items: center; gap: var(--sp-4); }
+.personne-detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); margin-top: var(--sp-4); }
+
+/* Grille cartes personnes */
+.personne-cards {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--sp-3);
+}
+.personne-card {
+  display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-lg);
+  background: var(--surface); text-decoration: none; color: inherit;
+  transition: border-color .15s, box-shadow .15s;
+}
+.personne-card:hover { border-color: var(--cobalt); box-shadow: 0 2px 8px rgba(2,18,238,.08); }
+.personne-card-avatar {
+  width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: 2px solid var(--border);
+}
+.personne-card-avatar-placeholder {
+  width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--sand-200); border: 2px solid var(--border); color: var(--text-muted);
+}
+
+/* Visage row avec avatar */
+.face-row-avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; border: 1px solid var(--border); }
+
+/* Label flottant sur face-box */
+.face-label {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  background: rgba(2,18,238,.8); color: #fff;
+  font-size: 9px; font-weight: 700; text-align: center;
+  padding: 2px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border-radius: 0 0 2px 2px;
+}
+
 @media (max-width: 860px) {
   .photo-detail-grid { grid-template-columns: 1fr; }
   .form-grid-4 { grid-template-columns: 1fr 1fr; }
   .face-row { grid-template-columns: 1fr; }
+  .personne-detail-grid { grid-template-columns: 1fr; }
 }
 
 .stat-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); }
