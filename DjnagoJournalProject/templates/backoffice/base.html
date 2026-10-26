@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% load static ui %}
+{% block title %}{% block page_title %}Administration{% endblock %} · Gestion{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'css/backoffice.css' %}?v=5">{% endblock %}
+{% block body_class %}backoffice{% endblock %}
+{% block body %}
+<div class="bo-shell">
+  <aside class="bo-sidebar" id="bo-sidebar" aria-label="Navigation de l’administration">
+    <div class="bo-sidebar-head">
+      <a class="bo-brand" href="{% url 'backoffice:dashboard' %}">
+        <span class="brand-mark"><i data-lucide="book-heart" aria-hidden="true"></i></span>
+        <span class="bo-brand-text"><strong>EspritHub</strong><small>Administration</small></span>
+      </a>
+      <button class="bo-icon-btn bo-collapse" type="button" data-sidebar-collapse aria-label="Réduire ou agrandir le menu latéral" title="Réduire le menu"><i data-lucide="panel-left-close" aria-hidden="true"></i></button>
+      <button class="bo-icon-btn bo-sidebar-close" type="button" data-toggle="bo-sidebar" aria-label="Fermer le menu"><i data-lucide="x" aria-hidden="true"></i></button>
+    </div>
+    <nav class="bo-nav">
+      <p class="bo-nav-caption">Pilotage</p>
+      <a class="bo-nav-link {% active 'backoffice:dashboard' %}" href="{% url 'backoffice:dashboard' %}" title="Tableau de bord"><i data-lucide="layout-dashboard" aria-hidden="true"></i><span>Tableau de bord</span></a>
+      <p class="bo-nav-caption">Utilisateurs</p>
+      <a class="bo-nav-link {% active 'backoffice:user_list' 'backoffice:user_detail' 'backoffice:user_update' 'backoffice:user_set_password' 'backoffice:user_delete' %}" href="{% url 'backoffice:user_list' %}" title="Tous les comptes"><i data-lucide="users" aria-hidden="true"></i><span>Tous les comptes</span></a>
+      <a class="bo-nav-link{% if request.resolver_match.url_name == 'user_list' and request.GET.role == 'admin' %} is-active{% endif %}" href="{% url 'backoffice:user_list' %}?role=admin" title="Administrateurs"><i data-lucide="shield-check" aria-hidden="true"></i><span>Administrateurs</span></a>
+      <a class="bo-nav-link {% active 'backoffice:user_create' %}" href="{% url 'backoffice:user_create' %}" title="Nouveau compte"><i data-lucide="user-plus" aria-hidden="true"></i><span>Nouveau compte</span></a>
+      <p class="bo-nav-caption">Mon compte</p>
+      <a class="bo-nav-link {% active 'profile' 'password_change' %}" href="{% url 'profile' %}" title="Mon profil"><i data-lucide="user-round-cog" aria-hidden="true"></i><span>Mon profil</span></a>
+      <a class="bo-nav-link" href="{% url 'home' %}" title="Site public"><i data-lucide="globe" aria-hidden="true"></i><span>Site public</span></a>
+      {% if user.is_superuser %}
+      <a class="bo-nav-link" href="{% url 'admin:index' %}" title="Administration Django"><i data-lucide="database" aria-hidden="true"></i><span>Administration Django</span><i data-lucide="external-link" class="bo-nav-ext" aria-hidden="true"></i></a>
+      {% endif %}
+    </nav>
+  </aside>
+  <div class="app-overlay bo-overlay" data-overlay-close></div>
+
+  <div class="bo-main">
+    <header class="bo-topbar">
+      <button class="bo-icon-btn bo-menu" type="button" data-toggle="bo-sidebar" data-overlay aria-controls="bo-sidebar" aria-expanded="false" aria-label="Ouvrir le menu"><i data-lucide="menu" aria-hidden="true"></i></button>
+      <nav class="bo-breadcrumb" aria-label="Fil d’Ariane">
+        <a href="{% url 'backoffice:dashboard' %}">Administration</a>
+        {% block breadcrumb %}{% endblock %}
+      </nav>
+      <div class="bo-topbar-user">
+        <span class="badge badge-info">Administrateur</span>
+        <a class="bo-user-link" href="{% url 'profile' %}" title="Mon profil">
+          <span class="avatar avatar-sm">{{ user|initials }}</span>
+          <span class="bo-user-name">{{ user.get_full_name|default:user.username }}</span>
+        </a>
+        <form method="post" action="{% url 'logout' %}">
+          {% csrf_token %}
+          <button type="submit" class="bo-icon-btn" aria-label="Se déconnecter" title="Se déconnecter"><i data-lucide="log-out" aria-hidden="true"></i></button>
+        </form>
+      </div>
+    </header>
+
+    <main class="bo-content" id="main">
+      <div class="bo-page-head">
+        <div>
+          <h1>{% block heading %}Administration{% endblock %}</h1>
+          {% block subheading %}{% endblock %}
+        </div>
+        <div class="bo-page-actions">{% block actions %}{% endblock %}</div>
+      </div>
+      {% include "partials/messages.html" %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+{% endblock %}

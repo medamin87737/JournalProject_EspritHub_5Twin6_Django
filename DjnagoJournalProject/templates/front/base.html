@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% load static ui %}
+{% block styles %}<link rel="stylesheet" href="{% static 'css/front.css' %}">{% block page_styles %}{% endblock %}{% endblock %}
+{% block body_class %}front{% endblock %}
+{% block body %}
+{% url 'journal:dashboard' as dashboard_url %}
+<div class="app-shell">
+  <header class="app-navbar">
+    <div class="app-navbar-inner">
+      {% include "partials/brand.html" with href=dashboard_url %}
+      <nav class="app-links" aria-label="Navigation de l’espace personnel">
+        <a class="app-link {% active 'journal:dashboard' %}" href="{% url 'journal:dashboard' %}"><i data-lucide="house" aria-hidden="true"></i><span>Accueil</span></a>
+      </nav>
+      <div class="app-navbar-actions">
+        <div class="app-user-menu" data-dropdown>
+          <button class="app-user-trigger" type="button" data-toggle="user-menu" aria-controls="user-menu" aria-expanded="false" aria-label="Menu du compte">
+            <span class="avatar avatar-sm">{{ user|initials }}</span>
+            <i data-lucide="chevron-down" aria-hidden="true"></i>
+          </button>
+          <div class="app-dropdown" id="user-menu">
+            <div class="app-dropdown-head">
+              <strong>{{ user.get_full_name|default:user.username }}</strong>
+              <small>{{ user.email|default:"Compte personnel" }}</small>
+            </div>
+            <a class="app-dropdown-link" href="{% url 'profile' %}"><i data-lucide="user-round" aria-hidden="true"></i>Profil &amp; paramètres</a>
+            <a class="app-dropdown-link" href="{% url 'password_change' %}"><i data-lucide="key-round" aria-hidden="true"></i>Mot de passe</a>
+            <form method="post" action="{% url 'logout' %}">
+              {% csrf_token %}
+              <button type="submit" class="app-dropdown-link is-danger"><i data-lucide="log-out" aria-hidden="true"></i>Se déconnecter</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+  <main class="app-main" id="contenu-principal">
+    {% include "partials/messages.html" %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% endblock %}

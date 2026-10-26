@@ -1,0 +1,1 @@
+{% if member.is_admin %}<span class="badge badge-info no-dot"><i data-lucide="shield-check" aria-hidden="true"></i>Administrateur{% if member.is_superuser %} · super{% endif %}</span>{% else %}<span class="badge no-dot"><i data-lucide="user-round" aria-hidden="true"></i>Utilisateur</span>{% endif %}

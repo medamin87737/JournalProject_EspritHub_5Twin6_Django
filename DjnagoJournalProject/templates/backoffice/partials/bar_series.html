@@ -1,0 +1,9 @@
+<div class="series" role="img" aria-label="{{ series.total }} {{ label }}{{ series.total|pluralize }} sur les 14 derniers jours">
+  {% for point in series.points %}
+  <div class="series-col" title="{{ point.day|date:'j M' }} : {{ point.count }}">
+    <span class="series-bar"><i style="height: {{ point.height }}%"></i></span>
+    <span class="series-label">{% if forloop.first or forloop.last or forloop.counter == 7 %}{{ point.day|date:"j/m" }}{% endif %}</span>
+  </div>
+  {% endfor %}
+</div>
+<p class="series-total"><strong>{{ series.total }}</strong> {{ label }}{{ series.total|pluralize }} sur la période</p>

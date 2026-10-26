@@ -1,0 +1,20 @@
+{% extends "backoffice/base.html" %}
+{% block page_title %}Supprimer {{ target.username }}{% endblock %}
+{% block breadcrumb %}<a href="{% url 'backoffice:user_list' %}">Comptes</a><a href="{% url 'backoffice:user_detail' target.pk %}">{{ target.username }}</a><span aria-current="page">Supprimer</span>{% endblock %}
+{% block heading %}Supprimer le compte{% endblock %}
+{% block content %}
+<section class="panel panel-danger bo-form-narrow">
+  <div class="danger-callout">
+    <span class="dialog-icon"><i data-lucide="triangle-alert" aria-hidden="true"></i></span>
+    <div>
+      <h2>Cette action est définitive</h2>
+      <p>Le compte <strong>@{{ target.username }}</strong> sera supprimé avec <strong>{{ entry_total }} entrée{{ entry_total|pluralize }}</strong>, ses photos, ses notes vocales et ses rappels. Pour seulement bloquer l’accès, désactivez plutôt le compte.</p>
+    </div>
+  </div>
+  <form method="post" class="form-actions" data-confirm="Supprimer définitivement @{{ target.username }} et toutes ses données ?" data-confirm-title="Dernière confirmation" data-confirm-label="Supprimer définitivement">
+    {% csrf_token %}
+    <a class="btn btn-ghost" href="{% url 'backoffice:user_detail' target.pk %}">Annuler</a>
+    <button type="submit" class="btn btn-danger"><i data-lucide="trash-2" aria-hidden="true"></i>Supprimer définitivement</button>
+  </form>
+</section>
+{% endblock %}

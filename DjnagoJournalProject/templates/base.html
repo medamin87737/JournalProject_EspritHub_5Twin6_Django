@@ -1,0 +1,22 @@
+{% load static %}<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Journal personnel{% endblock %} · EspritHub</title>
+  <meta name="description" content="{% block meta_description %}EspritHub, votre journal personnel privé : écrivez, enregistrez votre voix et gardez vos souvenirs.{% endblock %}">
+  <meta name="theme-color" content="#0212EE">
+  <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
+  <link rel="stylesheet" href="{% static 'css/core.css' %}">
+  {% block styles %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <a class="skip-link" href="#main">Aller au contenu</a>
+  {% block body %}{% endblock %}
+  {% include "partials/confirm_dialog.html" %}
+  <script src="{% static 'vendor/lucide.min.js' %}"></script>
+  <script src="{% static 'js/app.js' %}?v=11"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

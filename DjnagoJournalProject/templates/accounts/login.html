@@ -1,0 +1,23 @@
+{% extends "accounts/base_auth.html" %}
+{% block title %}Connexion{% endblock %}
+{% block panel %}
+<header class="auth-head">
+  <span class="auth-icon"><i data-lucide="log-in" aria-hidden="true"></i></span>
+  <h1>Bon retour</h1>
+  <p class="muted">Connectez-vous pour retrouver votre journal.</p>
+</header>
+{% include "partials/form_errors.html" %}
+<form method="post" class="form-stack" data-loading novalidate>
+  {% csrf_token %}
+  {% include "partials/field.html" with field=form.username icon="user-round" %}
+  <div class="field-with-link">
+    {% include "partials/field.html" with field=form.password icon="key-round" toggle=True %}
+    <a class="small" href="{% url 'password_reset' %}">Mot de passe oublié ?</a>
+  </div>
+  <input type="hidden" name="next" value="{{ next }}">
+  <button type="submit" class="btn btn-primary btn-lg btn-block" data-loading-label="Connexion…">
+    <span class="spinner" aria-hidden="true"></span><i data-lucide="log-in" aria-hidden="true"></i><span data-label>Se connecter</span>
+  </button>
+</form>
+<p class="auth-switch">Pas encore de compte ? <a href="{% url 'signup' %}">Créer mon journal</a></p>
+{% endblock %}

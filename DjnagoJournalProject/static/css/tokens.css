@@ -1,0 +1,81 @@
+/* EspritHub design tokens — charte graphique : Cherry, Soft Pink, Cobalt, Sand */
+:root {
+  /* Charte */
+  --cherry: #D20001;
+  --cherry-700: #A80001;
+  --cherry-50: #FDEDED;
+  --pink: #FEC6E9;
+  --pink-100: #FFE2F3;
+  --pink-50: #FFF4FA;
+  --cobalt: #0212EE;
+  --cobalt-700: #010EBE;
+  --cobalt-800: #020B8F;
+  --cobalt-900: #070C4A;
+  --cobalt-100: #DCE0FF;
+  --cobalt-50: #EEF0FF;
+  --sand: #F3F3E9;
+  --sand-200: #E8E8D9;
+  --sand-300: #D9D9C6;
+
+  /* Semantic */
+  --bg: var(--sand);
+  --surface: #FFFFFF;
+  --surface-soft: var(--pink-50);
+  --text: #11143D;
+  --text-muted: #5A5D78;
+  --text-soft: #7D8099;
+  --heading: var(--cobalt);
+  --border: #E4E3D5;
+  --border-strong: #CFCEBC;
+  --primary: var(--cobalt);
+  --primary-hover: var(--cobalt-700);
+  --cta: var(--cherry);
+  --cta-hover: var(--cherry-700);
+  --success: #1E7A52;
+  --success-bg: #E6F4EC;
+  --warning: #9A6200;
+  --warning-bg: #FDF3DD;
+  --danger: var(--cherry);
+  --danger-bg: var(--cherry-50);
+  --info: var(--cobalt);
+  --info-bg: var(--cobalt-50);
+
+  /* Typography */
+  --font-display: "Arial Black", "Arial Bold", Gadget, Arial, sans-serif;
+  --font-body: Arial, "Helvetica Neue", Helvetica, sans-serif;
+  --fs-xs: .75rem;
+  --fs-sm: .875rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.125rem;
+  --fs-xl: 1.375rem;
+  --fs-2xl: 1.75rem;
+  --fs-3xl: 2.25rem;
+  --fs-4xl: clamp(2.25rem, 5vw, 3.75rem);
+
+  /* Spacing */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
+
+  /* Shape */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 24px;
+  --r-pill: 999px;
+  --shadow-sm: 0 1px 2px rgba(7, 12, 74, .06);
+  --shadow-md: 0 6px 20px rgba(7, 12, 74, .08);
+  --shadow-lg: 0 18px 48px rgba(7, 12, 74, .16);
+  --focus-ring: 0 0 0 3px rgba(2, 18, 238, .28);
+
+  --ease: cubic-bezier(.2, .7, .3, 1);
+  --t-fast: 150ms;
+  --t-med: 240ms;
+}

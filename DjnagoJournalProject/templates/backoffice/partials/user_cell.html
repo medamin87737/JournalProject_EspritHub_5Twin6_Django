@@ -1,0 +1,8 @@
+{% load ui %}
+<div class="user-cell">
+  <span class="avatar avatar-sm{% if not member.is_active %} is-muted{% endif %}">{{ member|initials }}</span>
+  <span class="user-cell-text">
+    <a href="{% url 'backoffice:user_detail' member.pk %}"><strong>{{ member.get_full_name|default:member.username }}</strong></a>
+    <small>@{{ member.username }}{% if member.email %} · {{ member.email }}{% endif %}</small>
+  </span>
+</div>
