@@ -1,42 +1,76 @@
 {% extends "front/base.html" %}
 {% block title %}{{ personne.nom }}{% endblock %}
 {% block content %}
-<nav class="breadcrumb" aria-label="Fil d’Ariane">
+<nav class="breadcrumb" aria-label="Fil d'Ariane">
   <a href="{% url 'journal:personne_list' %}">Personnes</a>
   <span aria-hidden="true">/</span>
   <span>{{ personne.nom }}</span>
 </nav>
 
 <header class="page-head">
-  <div>
-    <span class="eyebrow">Personne</span>
-    <h1>{{ personne.nom }}</h1>
-    <p class="muted">{{ photos|length }} photo{{ photos|length|pluralize }} liée{{ photos|length|pluralize }}</p>
+  <div class="page-head-avatar">
+    {% if personne.photo %}
+    <img class="personne-avatar" src="{% url 'journal:personne_media' personne.pk %}" alt="{{ personne.nom }}">
+    {% else %}
+    <span class="personne-avatar-placeholder"><i data-lucide="user-round" aria-hidden="true"></i></span>
+    {% endif %}
+    <div>
+      <span class="eyebrow">Personne</span>
+      <h1>{{ personne.nom }}</h1>
+      <p class="muted">{{ photos|length }} photo{{ photos|length|pluralize }} · {{ visages|length }} visage{{ visages|length|pluralize }}</p>
+    </div>
   </div>
-  <form method="post" action="{% url 'journal:personne_delete' personne.pk %}" data-confirm="Supprimer cette personne ?">
+  <form method="post" action="{% url 'journal:personne_delete' personne.pk %}" data-confirm="Supprimer cette personne et tous ses visages ?">
     {% csrf_token %}
     <button type="submit" class="btn btn-ghost"><i data-lucide="trash-2" aria-hidden="true"></i>Supprimer</button>
   </form>
 </header>
 
-<section class="card card-pad">
-  <h2 class="card-title">Modifier</h2>
-  <form method="post">
+<div class="personne-detail-grid">
+  <section class="card card-pad">
+    <h2 class="card-title">Modifier</h2>
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      {% include "partials/field.html" with field=form.nom %}
+      {% include "partials/field.html" with field=form.notes %}
+      {% include "partials/field.html" with field=form.photo %}
+      <button type="submit" class="btn btn-primary">Enregistrer</button>
+    </form>
+  </section>
+
+  <section class="card card-pad">
+    <h2 class="card-title">Fusion (bonus)</h2>
+    <p class="muted small">Toutes les photos de <strong>{{ personne.nom }}</strong> seront rattachées à la personne cible, puis cette fiche sera supprimée.</p>
+    <form method="post" action="{% url 'journal:personne_merge' personne.pk %}" data-confirm="Fusionner et supprimer {{ personne.nom }} ?">
+      {% csrf_token %}
+      {% include "partials/field.html" with field=fusion_form.cible %}
+      <button type="submit" class="btn btn-soft">Fusionner</button>
+    </form>
+  </section>
+</div>
+
+{% if has_biometric %}
+<section class="card card-pad" style="margin-top:1rem;border-left:3px solid var(--c-cherry,#c00)">
+  <h2 class="card-title"><i data-lucide="shield-alert" aria-hidden="true"></i> Confidentialité</h2>
+  <p class="muted small">Des données biométriques (encodages de visage) sont stockées pour cette personne. Vous pouvez les supprimer à tout moment (conformité RGPD).</p>
+  <form method="post" action="{% url 'journal:personne_delete_biometrie' personne.pk %}" data-confirm="Supprimer définitivement les encodages de visage ?">
     {% csrf_token %}
-    {% include "partials/field.html" with field=form.nom %}
-    {% include "partials/field.html" with field=form.notes %}
-    <button type="submit" class="btn btn-primary">Enregistrer</button>
+    <button type="submit" class="btn btn-ghost">Supprimer les données biométriques</button>
   </form>
 </section>
+{% endif %}
 
 {% if photos %}
-<div class="gallery" style="margin-top:1.5rem">
-  {% for photo in photos %}
-  <a class="gallery-item" href="{{ photo.get_absolute_url }}">
-    {% if photo.has_file %}<img src="{% url 'journal:photo_media' photo.pk %}" alt="" loading="lazy">{% endif %}
-    <span class="gallery-caption"><strong>{{ photo.titre|default:"Photo" }}</strong></span>
-  </a>
-  {% endfor %}
-</div>
+<section style="margin-top:1.5rem">
+  <div class="section-bar"><h2 class="section-title">Photos avec {{ personne.nom }}</h2></div>
+  <div class="gallery">
+    {% for photo in photos %}
+    <a class="gallery-item" href="{{ photo.get_absolute_url }}">
+      {% if photo.has_file %}<img src="{% url 'journal:photo_media' photo.pk %}" alt="" loading="lazy">{% endif %}
+      <span class="gallery-caption"><strong>{{ photo.titre|default:"Photo" }}</strong></span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
 {% endif %}
 {% endblock %}
