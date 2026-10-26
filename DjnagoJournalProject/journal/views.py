@@ -1672,6 +1672,7 @@ def musique_media(request, pk):
 
 def weather_api(request):
     """Météo + coords pour la popup carte (Open-Meteo, sans clé)."""
+    from . import weather_service
     from .weather_service import fetch_weather, resolve_place
 
     q = (request.GET.get('q') or '').strip()
@@ -1688,7 +1689,8 @@ def weather_api(request):
     place = resolve_place(query=q or None, lat=lat, lon=lon)
     weather = fetch_weather(place['lat'], place['lon'])
     if not weather:
-        return JsonResponse({'ok': False, 'error': 'Météo indisponible pour le moment.'}, status=502)
+        detail = weather_service.last_error() or 'Météo indisponible pour le moment.'
+        return JsonResponse({'ok': False, 'error': detail}, status=502)
     request.session['weather_place'] = {
         'name': place.get('name'),
         'lat': place['lat'],

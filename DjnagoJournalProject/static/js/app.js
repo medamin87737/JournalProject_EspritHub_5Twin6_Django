@@ -1565,16 +1565,28 @@
       if (errEl) { errEl.hidden = true; errEl.textContent = ""; }
       const qs = new URLSearchParams(params || {});
       try {
-        const res = await fetch(`${url}?${qs.toString()}`, { headers: { Accept: "application/json" } });
-        const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error((data && data.error) || "Erreur météo");
+        const res = await fetch(`${url}?${qs.toString()}`, {
+          headers: { Accept: "application/json" },
+          credentials: "same-origin",
+        });
+        const raw = await res.text();
+        let data = null;
+        try { data = raw ? JSON.parse(raw) : null; } catch (_) {
+          if (res.status === 401 || res.status === 302 || /connexion|login/i.test(raw)) {
+            throw new Error("Session expirée — reconnectez-vous.");
+          }
+          throw new Error("Réponse météo invalide du serveur.");
+        }
+        if (!res.ok || !data || !data.ok) {
+          throw new Error((data && data.error) || `Erreur météo (${res.status})`);
+        }
         fillWeather(data);
         try { localStorage.setItem("esprithub_weather_place", JSON.stringify(data.place)); } catch (_) {}
         return data;
       } catch (error) {
         if (errEl) {
           errEl.hidden = false;
-          errEl.textContent = error.message || "Météo indisponible.";
+          errEl.textContent = error.message || "Météo indisponible (Internet / firewall ?).";
         }
         return null;
       }
