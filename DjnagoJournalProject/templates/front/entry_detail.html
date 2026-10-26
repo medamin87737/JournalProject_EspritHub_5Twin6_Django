@@ -197,6 +197,68 @@
   </div>
   {% endif %}
 
+  {% if entry.audio or note_vocale %}
+  <section class="music-panel voice-card voice-card--edge-blue" aria-labelledby="music-title" data-music-panel
+    data-generate-url="{% url 'journal:musique_generate' entry.pk %}"
+    {% if entry.audio %}data-voice-url="{% url 'journal:entry_media' entry.pk 'audio' %}"{% endif %}>
+    <div class="music-panel-head">
+      <div>
+        <h2 id="music-title" class="card-title"><i data-lucide="music" aria-hidden="true"></i> Voix + beat</h2>
+        <p class="muted small">
+          Votre note vocale sur un beat (durée calée) · 100&nbsp;% gratuit
+          {% if music_hf %}· MusicGen si dispo{% endif %}
+          · Quota : <strong data-music-quota>{{ music_quota_left }}</strong> / {{ music_quota_max }}
+        </p>
+      </div>
+    </div>
+    <div class="music-panel-controls">
+      <label class="sr-only" for="music-style">Style</label>
+      <select id="music-style" class="input select" data-music-style>
+        {% for value, label in musique_styles %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button type="button" class="btn btn-cta" data-music-generate>
+        <i data-lucide="sparkles" aria-hidden="true"></i>Générer le mix
+      </button>
+    </div>
+    <p class="voice-feedback is-error" data-music-error hidden></p>
+    <p class="voice-feedback is-success" data-music-ok hidden>Mix prêt — voix synchronisée sur le beat.</p>
+    <div class="music-list" data-music-list>
+      {% for m in musiques %}
+      <article class="music-item" data-music-id="{{ m.pk }}"
+        {% if entry.audio %}data-voice-url="{% url 'journal:entry_media' entry.pk 'audio' %}"{% endif %}
+        {% if m.audio and m.statut == 'terminee' %}data-beat-url="{% url 'journal:musique_media' m.pk %}"{% endif %}>
+        <div class="music-item-meta">
+          <strong>{{ m.get_style_display }}</strong>
+          <span class="badge badge-{{ m.statut }}">{{ m.get_statut_display }}</span>
+          {% if m.source %}<span class="muted small">{{ m.source }}</span>{% endif %}
+        </div>
+        {% if m.audio and m.statut == 'terminee' %}
+          {% if '+voix' in m.source %}
+          <audio controls preload="none" src="{% url 'journal:musique_media' m.pk %}"></audio>
+          <p class="muted small">Fichier mixé (voix + beat).</p>
+          {% else %}
+          <div class="music-mix-controls">
+            <button type="button" class="btn btn-primary btn-sm" data-mix-play><i data-lucide="play" aria-hidden="true"></i>Écouter voix + beat</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-mix-stop hidden>Stop</button>
+            <label class="music-vol"><span>Voix</span><input type="range" min="0" max="100" value="100" data-mix-voice-vol></label>
+            <label class="music-vol"><span>Beat</span><input type="range" min="0" max="100" value="35" data-mix-beat-vol></label>
+          </div>
+          <audio preload="none" data-mix-voice {% if entry.audio %}src="{% url 'journal:entry_media' entry.pk 'audio' %}"{% endif %} hidden></audio>
+          <audio preload="none" data-mix-beat src="{% url 'journal:musique_media' m.pk %}" hidden></audio>
+          {% endif %}
+        {% elif m.erreur %}
+        <p class="muted small">{{ m.erreur }}</p>
+        {% endif %}
+      </article>
+      {% empty %}
+      <p class="muted small" data-music-empty>Choisissez un style : le beat suit la durée de votre vocal, puis la voix est posée dessus.</p>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
   <section class="illu-panel" aria-labelledby="illu-title" data-illu-panel
     data-suggest-url="{% url 'journal:illustration_suggest_style' entry.pk %}"
     data-prompt-url="{% url 'journal:illustration_build_prompt' entry.pk %}"

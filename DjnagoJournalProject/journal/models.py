@@ -282,6 +282,54 @@ class ImageGeneree(models.Model):
         return super().delete(*args, **kwargs)
 
 
+class MusiqueGeneree(models.Model):
+    """Bande-son IA inspirée de la note / transcription — 100 % gratuit."""
+
+    class Style(models.TextChoices):
+        LOFI = 'lofi', 'Lo-fi'
+        PIANO = 'piano', 'Piano doux'
+        AMBIENT = 'ambient', 'Ambiant'
+        ENERGETIC = 'energetic', 'Énergique'
+        ACOUSTIC = 'acoustic', 'Acoustique'
+
+    class Statut(models.TextChoices):
+        EN_ATTENTE = 'en_attente', 'En attente'
+        EN_COURS = 'en_cours', 'En cours'
+        TERMINEE = 'terminee', 'Terminée'
+        ERREUR = 'erreur', 'Erreur'
+
+    entree = models.ForeignKey(
+        EntreeJournal, on_delete=models.CASCADE, related_name='musiques', verbose_name='entrée'
+    )
+    prompt = models.TextField('prompt', blank=True)
+    style = models.CharField('style', max_length=20, choices=Style.choices, default=Style.LOFI)
+    audio = models.FileField(
+        'audio',
+        upload_to='musiques/%Y/%m/',
+        blank=True,
+        validators=[FileExtensionValidator(['bin', 'webm', 'wav', 'mp3', 'ogg'])],
+    )
+    statut = models.CharField('statut', max_length=20, choices=Statut.choices, default=Statut.EN_ATTENTE)
+    erreur = models.TextField('erreur', blank=True)
+    source = models.CharField('source', max_length=40, blank=True)  # hf_musicgen | local
+    duree_secondes = models.FloatField('durée (s)', default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'musique générée'
+        verbose_name_plural = 'musiques générées'
+
+    def __str__(self):
+        return f'Musique {self.get_style_display()} ({self.get_statut_display()})'
+
+    def delete(self, *args, **kwargs):
+        if self.audio:
+            self.audio.delete(save=False)
+        return super().delete(*args, **kwargs)
+
+
 class Resume(models.Model):
     """Résumé narratif d’une période (Module 3) — génération locale sans LLM pour l’instant."""
 
