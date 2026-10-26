@@ -33,7 +33,7 @@ def llm_configured():
     return gemini_configured() or groq_configured()
 
 
-def _client_model(model_name='gemini-3.8-flash'):
+def _client_model(model_name='gemini-1.5-flash'):
     if not gemini_configured():
         raise AIUnavailable(
             'Aucune clé Gemini. Utilisez Groq (gratuit) : https://console.groq.com/keys'
@@ -277,3 +277,170 @@ def entrees_similaires(entry, *, limit=5):
 
 
 
+
+
+def suggerer_titre(*, content=''):
+    """Axe 3 — Suggère un titre court et percutant à partir du contenu rédigé."""
+    text = (content or '').strip()
+    if not text:
+        return 'Nouvelle journée'
+    if llm_configured():
+        try:
+            data = _generate_json(
+                f"""Trouve un titre court, évocateur et percutant (4 à 7 mots maximum) pour cette entrée de journal intime.
+Texte : {text[:1500]}
+Réponds UNIQUEMENT en JSON : {{"titre": "..."}}
+Pas de guillemets autour du titre dans le JSON, titre en français.""",
+                temperature=0.6,
+            )
+            titre = (data.get('titre') or '').strip().strip('"').strip("'")
+            if titre:
+                return titre
+        except Exception:
+            pass
+    # Fallback local sans IA
+    first_line = text.split('\n')[0].strip()
+    words = first_line.split()
+    if len(words) <= 7 and len(first_line) > 3:
+        return first_line.capitalize()
+    return ' '.join(words[:6]).capitalize() + '…'
+
+
+def extraire_intentions(*, content=''):
+    """
+    Axe 3 — Suivi d'objectifs et intentions :
+    Extrait les engagements d'action ("je dois...", "je veux...", "il faut...")
+    pour les transformer en rappels ou tâches concrètes.
+    """
+    text = (content or '').strip()
+    if not text:
+        return []
+
+    if llm_configured():
+        try:
+            data = _generate_json(
+                f"""Analyse ce texte de journal personnel et repère les intentions, engagements ou objectifs concrets mentionnés (ex: "je dois appeler X", "demain je veux faire Y", "il faut que j'organise Z").
+Texte : {text[:2000]}
+Réponds UNIQUEMENT en JSON au format :
+{{"objectifs": [
+    {{"title": "Action concise à faire", "note": "Contexte court ou citation"}}
+]}}
+Si aucun objectif ou tâche n'est mentionné, renvoie {{"objectifs": []}}.""",
+                temperature=0.3,
+            )
+            objs = data.get('objectifs') or []
+            cleaned = []
+            for item in objs:
+                t = str(item.get('title') or '').strip()
+                if t:
+                    cleaned.append({
+                        'title': t[:140],
+                        'note': str(item.get('note') or '')[:300],
+                    })
+            if cleaned:
+                return cleaned
+        except Exception:
+            pass
+
+    # Fallback par règles Regex (sans clé IA)
+    pattern = re.compile(
+        r"(?:(?:je\s+dois|je\s+veux|il\s+faut\s+que\s+je|j['’]aimerais|je\s+vais)\s+)([^.,;!?\n]+)",
+        re.IGNORECASE
+    )
+    found = []
+    for match in pattern.finditer(text):
+        action = match.group(1).strip()
+        if len(action) > 5 and action not in [f['title'] for f in found]:
+            found.append({
+                'title': action[:100].capitalize(),
+                'note': f"Repéré dans le journal : « {match.group(0).strip()} »",
+            })
+    return found[:5]
+
+
+def traduire_texte(texte: str, target_lang: str = 'ar') -> str:
+    """Axe 6 — Traduit un texte en Arabe ('ar') ou Anglais ('en')."""
+    text = (texte or '').strip()
+    if not text:
+        return ''
+    lang_name = 'Arabe (en écriture arabe avec mise en page soignée)' if target_lang == 'ar' else 'Anglais'
+    if llm_configured():
+        try:
+            data = _generate_json(
+                f"""Traduis fidèlement ce résumé de journal personnel en {lang_name}.
+Conserve la structure en paragraphes ou puces.
+Texte source (français) :
+{text[:3000]}
+
+Réponds UNIQUEMENT en JSON : {{"traduction": "..."}}""",
+                temperature=0.3,
+            )
+            trad = (data.get('traduction') or '').strip()
+            if trad:
+                return trad
+        except Exception:
+            pass
+    return f"[Traduction en {lang_name} indisponible sans clé API GEMINI ou GROQ]"
+
+
+def generer_enrichissements_resume(
+    *,
+    entries_text: str,
+    resume_type: str,
+    ton: str = 'neutre',
+    previous_context: str = '',
+    dominant_mood: str = '',
+) -> dict:
+    """
+    Axes 4 & 5 — IA Récit Enrichi :
+    - Ton personnalisé (neutre, poétique, humoristique, lettre à soi-même)
+    - Mémoire longue (contexte glissant de la période précédente)
+    - Citation marquante
+    - Mot du mois / de la période + justification
+    - Moments positifs (gratitude)
+    - Sujets récurrents
+    """
+    ton_instructions = {
+        'poetique': "Adopte un ton poétique, délicat, attentif aux sensations, à la beauté des petits instants et aux lumières.",
+        'humoristique': "Adopte un ton humoristique, complice, bienveillant avec une touche d'auto-dérision sympathique.",
+        'lettre': "Rédige sous forme de lettre chaleureuse à soi-même (ex: 'Cher moi-même, cette période a été marquée par...').",
+        'neutre': "Adopte un ton élégant, fluide, réflexif et bienveillant, comme un récit de vie captivant.",
+    }
+    instruction_ton = ton_instructions.get(ton, ton_instructions['neutre'])
+
+    if llm_configured():
+        try:
+            prompt = f"""Tu es un biographe personnel bienveillant. Tu rédiges le {resume_type} d'une personne à partir de ses entrées de journal.
+
+INSTRUCTION DE STYLE (TON) : {instruction_ton}
+
+MÉMOIRE DU PASSÉ (Contexte des 7 jours précédents) :
+{previous_context or "Aucun contexte antérieur disponible pour l'instant."}
+Utilise cette mémoire pour assurer la continuité narrative si pertinent (ex: 'Comme la semaine passée...').
+
+ENTRÉES DE LA PÉRIODE À RÉSUMER :
+{entries_text[:3500]}
+
+Génère une réponse UNIQUEMENT en JSON valide suivant ce format strict :
+{{
+  "recit": "Le récit narratif rédigé selon le ton demandé (en 3 à 5 paragraphes riches et fluides)",
+  "citation_marquante": "La phrase textuelle la plus belle, marquante ou émouvante présente dans les entrées",
+  "mot_totem": "Un unique mot symbolique résumant cette période (ex: Résilience, Sérénité, Élan, Partage)",
+  "mot_justification": "Une phrase expliquant pourquoi ce mot reflète particulièrement cette période",
+  "moments_positifs": ["Moment positif 1", "Moment positif 2", "Moment positif 3"],
+  "sujets_recurrents": ["Sujet ou personne 1", "Sujet ou préoccupation 2"]
+}}"""
+            data = _generate_json(prompt, temperature=0.7)
+            if data and data.get('recit'):
+                return {
+                    'recit': str(data.get('recit')).strip(),
+                    'citation_marquante': str(data.get('citation_marquante') or '')[:280].strip().strip('"'),
+                    'mot_totem': str(data.get('mot_totem') or '')[:40].strip().capitalize(),
+                    'mot_justification': str(data.get('mot_justification') or '')[:250].strip(),
+                    'moments_positifs': [str(m).strip() for m in (data.get('moments_positifs') or []) if str(m).strip()][:3],
+                    'sujets_recurrents': [str(s).strip() for s in (data.get('sujets_recurrents') or []) if str(s).strip()][:4],
+                }
+        except Exception:
+            pass
+
+    return {}

@@ -1,8 +1,7 @@
 {% extends "front/base.html" %}
 {% block title %}{{ photo.titre|default:"Photo" }}{% endblock %}
-
 {% block content %}
-<nav class="breadcrumb" aria-label="Fil d'Ariane">
+<nav class="breadcrumb" aria-label="Fil d’Ariane">
   <a href="{% url 'journal:photo_hub' %}">Photos</a>
   <span aria-hidden="true">/</span>
   <span>{{ photo.titre|default:"Détail" }}</span>
@@ -10,9 +9,7 @@
 
 <header class="page-head">
   <div>
-    <span class="eyebrow" id="detect-status-label">
-      {{ photo.get_statut_detection_display }} · {{ photo.source|default:"local" }}
-    </span>
+    <span class="eyebrow">{{ photo.get_statut_detection_display }} · {{ photo.source|default:"local" }}</span>
     <h1>{{ photo.titre|default:"Photo" }}</h1>
     <p class="muted">
       {% if photo.entree %}<a href="{{ photo.entree.get_absolute_url }}">Entrée liée</a> · {% endif %}
@@ -20,16 +17,11 @@
     </p>
   </div>
   <div class="page-head-actions">
-    {% if photo.has_file %}
-    <form method="post" action="{% url 'journal:photo_detect' photo.pk %}" id="detect-form">
+    <form method="post" action="{% url 'journal:photo_detect' photo.pk %}">
       {% csrf_token %}
-      <button type="submit" class="btn btn-soft" id="detect-btn">
-        <i data-lucide="scan-face" aria-hidden="true"></i>
-        {% if opencv_ready %}Détecter les visages (IA){% else %}Détecter (manuel){% endif %}
-      </button>
+      <button type="submit" class="btn btn-soft"><i data-lucide="scan-face" aria-hidden="true"></i>Lancer détection (stub)</button>
     </form>
-    {% endif %}
-    <form method="post" action="{% url 'journal:photo_delete' photo.pk %}" data-confirm="Retirer cette photo de l'index ?">
+    <form method="post" action="{% url 'journal:photo_delete' photo.pk %}" data-confirm="Retirer cette photo de l’index ?">
       {% csrf_token %}
       <button type="submit" class="btn btn-ghost"><i data-lucide="trash-2" aria-hidden="true"></i>Supprimer</button>
     </form>
@@ -37,45 +29,22 @@
 </header>
 
 {% if photo.erreur_detection %}
-<p class="flash flash-error" role="alert" id="detect-error">{{ photo.erreur_detection }}</p>
-{% endif %}
-
-{% if not opencv_ready %}
-<div class="flash flash-warn" role="status">
-  <i data-lucide="info" aria-hidden="true"></i>
-  OpenCV non disponible — la détection automatique est désactivée. Vous pouvez ajouter les visages manuellement ci-dessous.
-</div>
+<p class="flash flash-error" role="alert">{{ photo.erreur_detection }}</p>
 {% endif %}
 
 <div class="photo-detail-grid">
-  <!-- Image avec boîtes visages superposées -->
-  <figure class="photo-stage" id="photo-stage">
+  <figure class="photo-stage">
     {% if photo.has_file %}
-    <img src="{% url 'journal:photo_media' photo.pk %}"
-         alt="{{ photo.titre }}"
-         id="photo-img"
-         style="display:block;width:100%;height:auto;">
+    <img src="{% url 'journal:photo_media' photo.pk %}" alt="{{ photo.titre }}">
     {% for v in visages %}
-    <span class="face-box{% if v.personne %} is-named{% endif %}"
-          data-visage-pk="{{ v.pk }}"
-          style="left:{{ v.x }}%;top:{{ v.y }}%;width:{{ v.largeur }}%;height:{{ v.hauteur }}%;"
-          title="{{ v.personne.nom|default:'Non identifié' }}">
-      <span class="face-box-label">{{ v.personne.nom|default:"?" }}</span>
-    </span>
+    <span class="face-box{% if v.personne %} is-named{% endif %}" style="left:{{ v.x }}%;top:{{ v.y }}%;width:{{ v.largeur }}%;height:{{ v.hauteur }}%;" title="{{ v.personne.nom|default:'Non identifié' }}"></span>
     {% endfor %}
     {% else %}
     <p class="muted">Fichier introuvable.</p>
     {% endif %}
-
-    <!-- Indicateur de détection en cours -->
-    <div id="detecting-overlay" class="detecting-overlay" style="display:none" aria-live="polite">
-      <span class="spinner" aria-hidden="true"></span>
-      <span>Détection en cours…</span>
-    </div>
   </figure>
 
   <div class="photo-side">
-    <!-- Métadonnées : album, titre -->
     <section class="card card-pad">
       <h2 class="card-title">Album &amp; titre</h2>
       <form method="post" action="{% url 'journal:photo_update_meta' photo.pk %}">
@@ -86,158 +55,48 @@
       </form>
     </section>
 
-    <!-- Liste des visages détectés -->
-    <section class="card card-pad" id="faces-section">
-      <h2 class="card-title">
-        <i data-lucide="scan-face" aria-hidden="true"></i>
-        Visages
-        <span id="faces-count" class="badge">{{ visages|length }}</span>
-      </h2>
-
-      <div id="faces-list">
-        {% for v in visages %}
-        <div class="face-row" id="face-row-{{ v.pk }}">
-          <div>
-            <strong>{% if v.personne %}{{ v.personne.nom }}{% else %}Non identifié{% endif %}</strong>
-            <small class="muted">
-              {% if v.est_manuel %}manuel{% else %}auto (OpenCV){% endif %}
-              · {{ v.largeur|floatformat:0 }}×{{ v.hauteur|floatformat:0 }}%
-              {% if not v.est_manuel %} · confiance {{ v.confiance|floatformat:0 }}%{% endif %}
-            </small>
-          </div>
-          <form method="post" action="{% url 'journal:visage_assign' v.pk %}" class="face-assign">
-            {% csrf_token %}
-            <select name="personne" class="input select">
-              <option value="">— Non identifié —</option>
-              {% for p in personnes %}
-              <option value="{{ p.pk }}" {% if v.personne_id == p.pk %}selected{% endif %}>{{ p.nom }}</option>
-              {% endfor %}
-            </select>
-            <button type="submit" class="btn btn-soft btn-sm">OK</button>
-          </form>
-          <form method="post" action="{% url 'journal:visage_delete' v.pk %}">
-            {% csrf_token %}
-            <button type="submit" class="btn btn-ghost btn-sm" aria-label="Supprimer ce visage">
-              <i data-lucide="x" aria-hidden="true"></i>
-            </button>
-          </form>
-        </div>
-        {% empty %}
-        <p class="muted small" id="no-faces-msg">Aucun visage pour l'instant.</p>
-        {% endfor %}
-      </div>
-
-      <!-- Ajouter un visage manuellement -->
-      <details class="face-manual-details" style="margin-top:1rem">
-        <summary class="btn btn-soft btn-sm">
-          <i data-lucide="user-plus" aria-hidden="true"></i> Ajouter manuellement
-        </summary>
-        <form method="post" action="{% url 'journal:photo_add_face' photo.pk %}" class="face-add-form" style="margin-top:.75rem">
-          {% csrf_token %}
-          {% include "partials/field.html" with field=visage_form.personne %}
-          <div class="form-grid form-grid-4">
-            {% include "partials/field.html" with field=visage_form.x %}
-            {% include "partials/field.html" with field=visage_form.y %}
-            {% include "partials/field.html" with field=visage_form.largeur %}
-            {% include "partials/field.html" with field=visage_form.hauteur %}
-          </div>
-          <p class="help muted small">Coordonnées en % de la taille de l'image (0–100).</p>
-          <button type="submit" class="btn btn-primary btn-sm">
-            <i data-lucide="plus" aria-hidden="true"></i>Ajouter
-          </button>
-        </form>
-        {% if not personnes %}
-        <p class="help"><a href="{% url 'journal:personne_list' %}">Créer une personne</a> d'abord.</p>
-        {% endif %}
-      </details>
-    </section>
-
-    <!-- Personnes liées -->
-    {% with named=visages|length %}
-    {% if personnes %}
     <section class="card card-pad">
-      <h2 class="card-title"><i data-lucide="users-round" aria-hidden="true"></i> Personnes sur cette photo</h2>
+      <h2 class="card-title">Visages</h2>
+      <p class="muted small">Sans IA : ajoutez une zone manuellement, puis assignez une personne.</p>
       {% for v in visages %}
-        {% if v.personne %}
-        <div style="display:flex;align-items:center;gap:.5rem;margin-bottom:.4rem">
-          <a class="chip" href="{{ v.personne.get_absolute_url }}">{{ v.personne.nom }}</a>
+      <div class="face-row">
+        <div>
+          <strong>{% if v.personne %}{{ v.personne.nom }}{% else %}Non identifié{% endif %}</strong>
+          <small class="muted">{% if v.est_manuel %}manuel{% else %}auto{% endif %} · {{ v.largeur|floatformat:0 }}×{{ v.hauteur|floatformat:0 }}%</small>
         </div>
-        {% endif %}
+        <form method="post" action="{% url 'journal:visage_assign' v.pk %}" class="face-assign">
+          {% csrf_token %}
+          <select name="personne" class="input select">
+            <option value="">— Non identifié —</option>
+            {% for p in personnes %}
+            <option value="{{ p.pk }}" {% if v.personne_id == p.pk %}selected{% endif %}>{{ p.nom }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="btn btn-soft btn-sm">OK</button>
+        </form>
+        <form method="post" action="{% url 'journal:visage_delete' v.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-ghost btn-sm" aria-label="Supprimer"><i data-lucide="x" aria-hidden="true"></i></button>
+        </form>
+      </div>
       {% empty %}
-        <p class="muted small">Aucune personne identifiée.</p>
+      <p class="muted small">Aucun visage pour l’instant.</p>
       {% endfor %}
-      <a class="link-arrow" href="{% url 'journal:personne_list' %}" style="margin-top:.5rem;display:inline-block">
-        Gérer les personnes
-      </a>
+
+      <h3 class="card-title" style="margin-top:1rem">Ajouter un visage</h3>
+      <form method="post" action="{% url 'journal:photo_add_face' photo.pk %}" class="face-add-form">
+        {% csrf_token %}
+        {% include "partials/field.html" with field=visage_form.personne %}
+        <div class="form-grid form-grid-4">
+          {% include "partials/field.html" with field=visage_form.x %}
+          {% include "partials/field.html" with field=visage_form.y %}
+          {% include "partials/field.html" with field=visage_form.largeur %}
+          {% include "partials/field.html" with field=visage_form.hauteur %}
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm"><i data-lucide="user-plus" aria-hidden="true"></i>Ajouter</button>
+      </form>
+      <p class="help"><a href="{% url 'journal:personne_list' %}">Créer une personne</a> si la liste est vide.</p>
     </section>
-    {% endif %}
-    {% endwith %}
   </div>
 </div>
-{% endblock %}
-
-{% block scripts %}
-<script>
-(function () {
-  const STATUS_URL = "{% url 'journal:photo_detect_status' photo.pk %}";
-  const POLLING_MS = 2000;
-  let polling = null;
-
-  const overlay = document.getElementById('detecting-overlay');
-  const statusLabel = document.getElementById('detect-status-label');
-  const detectBtn = document.getElementById('detect-btn');
-  const detectForm = document.getElementById('detect-form');
-
-  function startPolling() {
-    if (polling) return;
-    if (overlay) overlay.style.display = 'flex';
-    if (detectBtn) detectBtn.disabled = true;
-    polling = setInterval(pollStatus, POLLING_MS);
-  }
-
-  function stopPolling() {
-    if (polling) { clearInterval(polling); polling = null; }
-    if (overlay) overlay.style.display = 'none';
-    if (detectBtn) detectBtn.disabled = false;
-  }
-
-  async function pollStatus() {
-    try {
-      const resp = await fetch(STATUS_URL);
-      if (!resp.ok) { stopPolling(); return; }
-      const data = await resp.json();
-
-      if (statusLabel) {
-        const labels = {
-          'en_attente': 'En attente',
-          'en_cours': 'Détection en cours…',
-          'terminee': 'Terminée',
-          'erreur': 'Erreur',
-        };
-        statusLabel.textContent = labels[data.statut] || data.statut;
-      }
-
-      if (data.statut === 'terminee' || data.statut === 'erreur') {
-        stopPolling();
-        window.location.reload();
-      }
-    } catch (e) {
-      stopPolling();
-    }
-  }
-
-  // Lancer le polling si la détection est déjà en cours au chargement
-  const initialStatus = "{{ photo.statut_detection }}";
-  if (initialStatus === 'en_cours') {
-    startPolling();
-  }
-
-  // Lancer le polling quand le formulaire de détection est soumis
-  if (detectForm) {
-    detectForm.addEventListener('submit', function () {
-      setTimeout(startPolling, 800);
-    });
-  }
-})();
-</script>
 {% endblock %}
