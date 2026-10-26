@@ -1,0 +1,42 @@
+{% extends "front/base.html" %}
+{% block title %}{{ personne.nom }}{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Fil d’Ariane">
+  <a href="{% url 'journal:personne_list' %}">Personnes</a>
+  <span aria-hidden="true">/</span>
+  <span>{{ personne.nom }}</span>
+</nav>
+
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Personne</span>
+    <h1>{{ personne.nom }}</h1>
+    <p class="muted">{{ photos|length }} photo{{ photos|length|pluralize }} liée{{ photos|length|pluralize }}</p>
+  </div>
+  <form method="post" action="{% url 'journal:personne_delete' personne.pk %}" data-confirm="Supprimer cette personne ?">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-ghost"><i data-lucide="trash-2" aria-hidden="true"></i>Supprimer</button>
+  </form>
+</header>
+
+<section class="card card-pad">
+  <h2 class="card-title">Modifier</h2>
+  <form method="post">
+    {% csrf_token %}
+    {% include "partials/field.html" with field=form.nom %}
+    {% include "partials/field.html" with field=form.notes %}
+    <button type="submit" class="btn btn-primary">Enregistrer</button>
+  </form>
+</section>
+
+{% if photos %}
+<div class="gallery" style="margin-top:1.5rem">
+  {% for photo in photos %}
+  <a class="gallery-item" href="{{ photo.get_absolute_url }}">
+    {% if photo.has_file %}<img src="{% url 'journal:photo_media' photo.pk %}" alt="" loading="lazy">{% endif %}
+    <span class="gallery-caption"><strong>{{ photo.titre|default:"Photo" }}</strong></span>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

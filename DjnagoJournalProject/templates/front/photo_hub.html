@@ -1,0 +1,134 @@
+{% extends "front/base.html" %}
+{% block title %}Photos & personnes{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Module 5</span>
+    <h1>Photos &amp; personnes</h1>
+    <p class="muted">
+      Index des photos, albums et détection de visages.
+      {% if opencv_ready %}
+        <span class="badge badge-ok">OpenCV actif</span>
+      {% else %}
+        <span class="badge badge-warn">OpenCV non disponible — taggage manuel uniquement</span>
+      {% endif %}
+    </p>
+  </div>
+  <div class="page-head-actions">
+    <a class="btn" href="{% url 'journal:personne_list' %}"><i data-lucide="user-round" aria-hidden="true"></i>Personnes</a>
+    <a class="btn" href="{% url 'journal:album_list' %}"><i data-lucide="folder-open" aria-hidden="true"></i>Albums</a>
+  </div>
+</header>
+
+<section class="stat-row stat-row-4" aria-label="Compteurs">
+  <div class="stat-tile"><span class="stat-icon"><i data-lucide="image" aria-hidden="true"></i></span><div><strong>{{ photo_count }}</strong><span>photo{{ photo_count|pluralize }}</span></div></div>
+  <div class="stat-tile"><span class="stat-icon is-pink"><i data-lucide="users-round" aria-hidden="true"></i></span><div><strong>{{ personne_count }}</strong><span>personne{{ personne_count|pluralize }}</span></div></div>
+  <div class="stat-tile"><span class="stat-icon"><i data-lucide="folder-open" aria-hidden="true"></i></span><div><strong>{{ album_count }}</strong><span>album{{ album_count|pluralize }}</span></div></div>
+  <div class="stat-tile"><span class="stat-icon is-cherry"><i data-lucide="refresh-cw" aria-hidden="true"></i></span><div><strong>{{ synced }}</strong><span>sync entrée{{ synced|pluralize }}</span></div></div>
+</section>
+
+<section class="card card-pad" aria-labelledby="upload-title">
+  <h2 id="upload-title" class="card-title"><i data-lucide="upload" aria-hidden="true"></i> Ajouter une photo</h2>
+
+  <form method="post" action="{% url 'journal:photo_upload' %}" enctype="multipart/form-data">
+    {% csrf_token %}
+    <label class="upload-dropzone" for="id_image_file">
+      <i data-lucide="image-up" aria-hidden="true"></i>
+      <span>Glissez une photo ici ou cliquez pour choisir</span>
+      <small>JPG, PNG, WebP — max 10 Mo</small>
+      <input id="id_image_file" type="file" name="image" accept="image/*" required style="display:none">
+    </label>
+    <div id="file-preview" class="upload-preview" style="display:none">
+      <img id="file-preview-img" src="" alt="Aperçu">
+    </div>
+    <button type="submit" class="btn btn-primary" style="margin-top:.75rem">
+      <i data-lucide="plus" aria-hidden="true"></i>Uploader
+    </button>
+  </form>
+</section>
+
+{% if personnes %}
+<section class="section-bar" style="margin-top:1.5rem">
+  <h2 class="section-title">Personnes</h2>
+  <a class="link-arrow" href="{% url 'journal:personne_list' %}">Toutes</a>
+</section>
+<div class="chip-row" style="margin-bottom:1.5rem">
+  {% for p in personnes %}
+  <a class="chip" href="{{ p.get_absolute_url }}">{{ p.nom }}</a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if albums %}
+<section class="section-bar">
+  <h2 class="section-title">Albums</h2>
+  <a class="link-arrow" href="{% url 'journal:album_list' %}">Tous</a>
+</section>
+<div class="chip-row" style="margin-bottom:1.5rem">
+  {% for a in albums %}
+  <a class="chip" href="{{ a.get_absolute_url }}">{{ a.titre }}</a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if page_obj.object_list %}
+<div class="gallery photo-index-gallery">
+  {% for photo in page_obj %}
+  <a class="gallery-item" href="{{ photo.get_absolute_url }}">
+    {% if photo.has_file %}
+    <img src="{% url 'journal:photo_media' photo.pk %}" alt="" loading="lazy">
+    {% else %}
+    <div class="gallery-missing">Pas de fichier</div>
+    {% endif %}
+    <span class="gallery-caption">
+      <strong>{{ photo.titre|default:"Sans titre" }}</strong>
+      <small>
+        {{ photo.get_statut_detection_display }}
+        {% if photo.album %} · {{ photo.album.titre }}{% endif %}
+        {% with nb=photo.visages.count %}
+          {% if nb %} · {{ nb }} visage{{ nb|pluralize }}{% endif %}
+        {% endwith %}
+      </small>
+    </span>
+  </a>
+  {% endfor %}
+</div>
+{% include "partials/pagination.html" %}
+{% else %}
+<div class="card empty">
+  <span class="empty-icon"><i data-lucide="image" aria-hidden="true"></i></span>
+  <h3>Aucune photo indexée</h3>
+  <p>Ajoutez une photo à une entrée du journal, ou uploadez directement ici.</p>
+  <a class="btn btn-cta" href="{% url 'journal:entry_create' %}">Nouvelle entrée avec photo</a>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const fileInput  = document.getElementById('id_image_file');
+  const preview    = document.getElementById('file-preview');
+  const previewImg = document.getElementById('file-preview-img');
+  if (!fileInput) return;
+
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files[0];
+    if (file) { previewImg.src = URL.createObjectURL(file); preview.style.display = 'block'; }
+  });
+
+  const dropzone = fileInput.closest('.upload-dropzone');
+  ['dragover','dragleave','drop'].forEach(ev => dropzone.addEventListener(ev, e => e.preventDefault()));
+  dropzone.addEventListener('dragover',  () => dropzone.classList.add('is-drag'));
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('is-drag'));
+  dropzone.addEventListener('drop', e => {
+    dropzone.classList.remove('is-drag');
+    if (e.dataTransfer.files.length) {
+      fileInput.files = e.dataTransfer.files;
+      fileInput.dispatchEvent(new Event('change'));
+    }
+  });
+  dropzone.addEventListener('click', () => fileInput.click());
+})();
+</script>
+{% endblock %}

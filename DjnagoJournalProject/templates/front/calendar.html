@@ -1,0 +1,42 @@
+{% extends "front/base.html" %}
+{% block title %}Calendrier{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Vue calendrier</span>
+    <h1>{{ month_label|capfirst }}</h1>
+    <p class="muted">Cliquez un jour pour filtrer le journal. Les jours avec entrée sont surlignés.</p>
+  </div>
+  <div class="page-head-actions">
+    <a class="btn" href="?annee={{ prev.year }}&amp;mois={{ prev.month }}"><i data-lucide="chevron-left" aria-hidden="true"></i>{{ prev|date:"M Y" }}</a>
+    <a class="btn" href="?annee={{ next.year }}&amp;mois={{ next.month }}">{{ next|date:"M Y" }}<i data-lucide="chevron-right" aria-hidden="true"></i></a>
+  </div>
+</header>
+
+<section class="card card-pad">
+  <div class="cal-grid cal-labels">{% for d in weekday_initials %}<span>{{ d }}</span>{% endfor %}</div>
+  <div class="cal-grid">
+    {% for week in weeks %}
+      {% for day in week %}
+        {% if day.month == focus.month %}
+        <a class="cal-day{% if day in entry_dates %} has-entry{% endif %}{% if day == today %} is-today{% endif %}" href="{% url 'journal:entry_list' %}?jour={{ day|date:'Y-m-d' }}">{{ day.day }}</a>
+        {% else %}
+        <span class="cal-day is-out">{{ day.day }}</span>
+        {% endif %}
+      {% endfor %}
+    {% endfor %}
+  </div>
+  <p class="cal-legend"><span class="cal-dot" aria-hidden="true"></span> Jour avec au moins une entrée</p>
+</section>
+
+{% if day_entries %}
+<section class="mt-3">
+  <h2 class="section-title">Entrées du mois</h2>
+  <div class="entry-stack">
+    {% for entry in day_entries %}
+      {% include "partials/entry_card.html" with entry=entry %}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

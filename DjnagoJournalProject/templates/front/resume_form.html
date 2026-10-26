@@ -1,0 +1,30 @@
+{% extends "front/base.html" %}
+{% block title %}Éditer le résumé{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Fil d’Ariane">
+  <a href="{% url 'journal:resume_list' %}">Résumés</a>
+  <span aria-hidden="true">/</span>
+  <a href="{{ resume.get_absolute_url }}">{{ resume.get_type_display }}</a>
+  <span aria-hidden="true">/</span>
+  <span>Éditer</span>
+</nav>
+
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Édition manuelle</span>
+    <h1>Modifier le résumé</h1>
+    <p class="muted">{{ resume.get_type_display }} · {{ resume.periode_label }}</p>
+  </div>
+</header>
+
+{% include "partials/form_errors.html" %}
+
+<form method="post" class="card card-pad" novalidate>
+  {% csrf_token %}
+  {% include "partials/field.html" with field=form.contenu %}
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary"><i data-lucide="save" aria-hidden="true"></i>Enregistrer</button>
+    <a class="btn btn-ghost" href="{{ resume.get_absolute_url }}">Annuler</a>
+  </div>
+</form>
+{% endblock %}

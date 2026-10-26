@@ -1,0 +1,14 @@
+{% extends "front/base.html" %}
+{% block title %}Supprimer « {{ entry.title }} »{% endblock %}
+{% block content %}
+<div class="confirm-page card card-pad">
+  <span class="dialog-icon"><i data-lucide="triangle-alert" aria-hidden="true"></i></span>
+  <h1>Supprimer cette entrée&nbsp;?</h1>
+  <p class="muted">L’entrée « {{ entry.title }} » du {{ entry.entry_date|date:"j F Y" }}{% if entry.photo or entry.audio %}, ainsi que sa photo et sa note vocale,{% endif %} sera supprimée définitivement.</p>
+  <form method="post" class="form-actions">
+    {% csrf_token %}
+    <a class="btn btn-ghost" href="{{ entry.get_absolute_url }}">Annuler</a>
+    <button type="submit" class="btn btn-danger"><i data-lucide="trash-2" aria-hidden="true"></i>Supprimer définitivement</button>
+  </form>
+</div>
+{% endblock %}
