@@ -195,8 +195,22 @@ class ResumeEditForm(StyledFormMixin, forms.ModelForm):
 class PersonneForm(StyledFormMixin, forms.ModelForm):
     class Meta:
         model = Personne
-        fields = ('nom', 'notes')
+        fields = ('nom', 'photo', 'compte', 'notes')
         widgets = {'notes': forms.Textarea(attrs={'rows': 3})}
+
+    def __init__(self, *args, **kwargs):
+        user = kwargs.pop('user', None)
+        super().__init__(*args, **kwargs)
+        from django.contrib.auth import get_user_model
+
+        User = get_user_model()
+        qs = User.objects.filter(is_active=True).order_by('username')
+        if user is not None:
+            qs = qs.exclude(pk=user.pk)
+        self.fields['compte'].queryset = qs
+        self.fields['compte'].required = False
+        self.fields['photo'].required = False
+        self.fields['compte'].help_text = 'Compte EspritHub pour lui envoyer ses passages vocaux.'
 
 
 class AlbumForm(StyledFormMixin, forms.ModelForm):

@@ -384,9 +384,11 @@ def transcribe_best_effort(audio_path: Path) -> dict:
 
 
 def normalize_sentiment(payload: dict) -> dict:
-    """Uniformise le payload pour l’UI (label FR + clé EN)."""
+    """Uniformise le payload pour l’UI (label FR + clé EN + emoji local)."""
     if not payload:
         return {}
+    from .emojis import enrich_sentiment
+
     raw = (payload.get('label') or payload.get('key') or '').strip().lower()
     mapping = {
         'positive': ('positive', 'Positif'),
@@ -397,13 +399,136 @@ def normalize_sentiment(payload: dict) -> dict:
         'négatif': ('negative', 'Négatif'),
         'neutral': ('neutral', 'Neutre'),
         'neutre': ('neutral', 'Neutre'),
+        # Hume / émotions → polarité
+        'joy': ('positive', 'Positif'),
+        'amusement': ('positive', 'Positif'),
+        'excitement': ('positive', 'Positif'),
+        'satisfaction': ('positive', 'Positif'),
+        'love': ('positive', 'Positif'),
+        'admiration': ('positive', 'Positif'),
+        'triumph': ('positive', 'Positif'),
+        'relief': ('positive', 'Positif'),
+        'calmness': ('neutral', 'Neutre'),
+        'concentration': ('neutral', 'Neutre'),
+        'contemplation': ('neutral', 'Neutre'),
+        'interest': ('neutral', 'Neutre'),
+        'surprise': ('neutral', 'Neutre'),
+        'sadness': ('negative', 'Négatif'),
+        'anger': ('negative', 'Négatif'),
+        'fear': ('negative', 'Négatif'),
+        'anxiety': ('negative', 'Négatif'),
+        'disappointment': ('negative', 'Négatif'),
+        'distress': ('negative', 'Négatif'),
+        'disgust': ('negative', 'Négatif'),
+        'shame': ('negative', 'Négatif'),
+        'guilt': ('negative', 'Négatif'),
+        'horror': ('negative', 'Négatif'),
     }
-    key, label_fr = mapping.get(raw, (raw or 'neutral', (raw or 'neutre').capitalize()))
+    key, label_fr = mapping.get(raw, ('neutral', 'Neutre') if raw else ('neutral', 'Neutre'))
+    # Si label déjà FR (Positif…) on le garde
+    if payload.get('label') in {'Positif', 'Négatif', 'Neutre'}:
+        label_fr = payload['label']
     out = dict(payload)
     out['key'] = key
     out['label'] = label_fr
     out['label_en'] = key
-    return out
+    return enrich_sentiment(out)
+
+
+def mood_from_text_local(texte: str) -> dict:
+    """
+    Humeur parmi les 5 choix du journal — instantané, sans LLM.
+    Retourne {humeur, sentiment_key, label, raison}.
+    """
+    t = (texte or '').lower()
+    if not t.strip():
+        return {}
+
+    scores = {
+        'rayonnant': 0,
+        'heureux': 0,
+        'paisible': 0,
+        'calme': 0,
+        'difficile': 0,
+    }
+    lex = {
+        'rayonnant': (
+            'rayonnant', 'passion', 'passionné', 'passionnee', 'génial', 'geniale',
+            'extraordinaire', 'fantastique', 'incroyable', 'euphor', 'excité', 'excite',
+            'enthousias', 'merveilleux', 'super content', 'trop bien', 'kiff',
+        ),
+        'heureux': (
+            'heureux', 'heureuse', 'joie', 'content', 'contente', 'sourire', 'rire',
+            'amour', 'amis', 'amie', 'merci', 'bonne journée', 'bon jour', 'plaisir',
+            'motiv', 'positif', 'belle', 'bien', 'école', 'ecole', 'proche',
+        ),
+        'paisible': (
+            'paisible', 'serein', 'sereine', 'apais', 'doux', 'douce', 'tranquill',
+            'zen', 'harmonie', 'gratitude', 'reconnaissant',
+        ),
+        'calme': (
+            'calme', 'neutre', 'normal', 'ordinaire', 'ok ', ' okay', 'rien de spécial',
+            'rien de special', 'comme d’habitude', 'comme d\'habitude',
+        ),
+        'difficile': (
+            'triste', 'mal', 'fatigue', 'fatigué', 'fatiguee', 'stress', 'peur',
+            'colère', 'colere', 'énervé', 'enerve', 'difficile', 'douleur', 'pleur',
+            'seul', 'seule', 'anxiété', 'anxiete', 'déprimé', 'deprimes', 'horrible',
+            'nul', 'négatif', 'negatif', 'angoiss', 'déçu', 'decu', 'galère', 'galere',
+        ),
+    }
+    for mood, words in lex.items():
+        for w in words:
+            if w in t:
+                scores[mood] += 1
+
+    # Renforts simples
+    if 'passion' in t:
+        scores['rayonnant'] += 2
+    if 'ami' in t:
+        scores['heureux'] += 1
+
+    best = max(scores, key=scores.get)
+    if scores[best] <= 0:
+        best = 'calme'
+        raison = 'Ton plutôt calme / neutre.'
+    else:
+        raisons = {
+            'rayonnant': 'Énergie très positive dans vos paroles.',
+            'heureux': 'Ton joyeux et positif détecté.',
+            'paisible': 'Ton apaisé détecté.',
+            'calme': 'Ton calme / neutre.',
+            'difficile': 'Ton plus difficile détecté.',
+        }
+        raison = raisons[best]
+
+    from .emojis import MOOD_TO_SENTIMENT
+
+    sent_key = MOOD_TO_SENTIMENT.get(best, 'neutral')
+    labels = {'positive': 'Positif', 'neutral': 'Neutre', 'negative': 'Négatif'}
+    return {
+        'humeur': best,
+        'sentiment_key': sent_key,
+        'label': labels[sent_key],
+        'raison': raison,
+        'source': 'local',
+    }
+
+
+def sentiment_from_text_local(texte: str) -> dict:
+    """Heuristique locale FR — polarité + humeur, sans LLM."""
+    mood = mood_from_text_local(texte)
+    if not mood:
+        return {}
+    return normalize_sentiment(
+        {
+            'source': 'local',
+            'label': mood['sentiment_key'],
+            'key': mood['sentiment_key'],
+            'raison': mood['raison'],
+            'mood': mood['humeur'],
+        }
+    )
 
 
 def sentiment_from_text_llm(texte: str) -> dict:

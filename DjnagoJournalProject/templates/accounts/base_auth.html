@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% load static %}
-{% block styles %}<link rel="stylesheet" href="{% static 'css/auth.css' %}">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'css/auth.css' %}?v=2">{% endblock %}
 {% block body_class %}auth{% endblock %}
 {% block body %}
 <div class="auth-shell">
   <aside class="auth-visual" aria-hidden="true">
-    <img src="{% block visual_image %}{{ STOCK.journal_desk }}{% endblock %}" alt="">
+    <div class="auth-visual-bg" aria-hidden="true"></div>
     <div class="auth-visual-content">
       {% include "partials/brand.html" with href="/" %}
       <div class="auth-visual-copy">

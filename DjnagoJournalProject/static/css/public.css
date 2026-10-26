@@ -17,6 +17,12 @@
 .hero { position: relative; min-height: min(86vh, 760px); display: flex; align-items: center; overflow: hidden; color: #fff; isolation: isolate; }
 .hero-media { position: absolute; inset: 0; z-index: -1; background: var(--cobalt-900); }
 .hero-video { width: 100%; height: 100%; object-fit: cover; }
+.hero-atm {
+  background:
+    radial-gradient(ellipse 80% 60% at 70% 40%, rgba(254, 198, 233, .35), transparent 55%),
+    radial-gradient(ellipse 50% 50% at 20% 80%, rgba(2, 18, 238, .45), transparent 50%),
+    linear-gradient(145deg, #070C4A 0%, #0212EE 55%, #010EBE 100%);
+}
 .hero-media::after {
   content: ""; position: absolute; inset: 0;
   background: linear-gradient(100deg, rgba(7, 12, 74, .92) 0%, rgba(2, 18, 238, .62) 48%, rgba(7, 12, 74, .15) 100%);
@@ -51,7 +57,12 @@
 .bento-card p { color: var(--text-muted); font-size: var(--fs-sm); }
 .bento-wide { grid-column: span 2; }
 .bento-photo { padding: 0; min-height: 300px; color: #fff; border: 0; }
-.bento-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.bento-photo img,
+.bento-atm { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.bento-atm-a { background: linear-gradient(145deg, #070C4A, #0212EE 55%, #FEC6E9); }
+.bento-atm-b { background: linear-gradient(160deg, #A80001, #D20001 40%, #FEC6E9); }
+.bento-atm-c { background: linear-gradient(135deg, #010EBE, #070C4A 50%, #FEC6E9); min-height: 100%; }
+.privacy-atm { position: relative; width: 100%; height: 100%; min-height: 220px; }
 .bento-photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(7, 12, 74, 0) 25%, rgba(7, 12, 74, .88) 100%); }
 .bento-overlay { position: absolute; inset: auto 0 0 0; z-index: 1; padding: var(--sp-6); display: grid; gap: var(--sp-2); }
 .bento-photo h3 { color: #fff; }

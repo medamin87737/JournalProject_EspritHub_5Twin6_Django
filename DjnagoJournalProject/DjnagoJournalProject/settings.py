@@ -154,8 +154,66 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 
-# Journal media is private: files are served only through journal.views.entry_media
-MEDIA_ROOT = BASE_DIR / 'media'
+# Journal media is private: files are served only through journal.views.entry_media.
+# Windows « Accès contrôlé aux dossiers » bloque souvent Desktop/OneDrive (même si
+# un fichier-test à la racine passe). On évite ces emplacements et on vérifie
+# l’écriture dans un sous-dossier type personnes/.
+def _writable_media_root() -> Path:
+    import tempfile
+
+    override = (os.environ.get('DJANGO_MEDIA_ROOT') or '').strip()
+    base_s = str(BASE_DIR).lower()
+    under_protected = any(p in base_s for p in ('\\desktop\\', '/desktop/', '\\onedrive\\', '/onedrive/'))
+
+    candidates = []
+    if override:
+        candidates.append(Path(override))
+    if os.name == 'nt':
+        local = os.environ.get('LOCALAPPDATA') or str(Path.home() / 'AppData' / 'Local')
+        candidates.append(Path(local) / 'EspritHubJournal' / 'media')
+        # Hors Desktop : on peut aussi utiliser media/ du projet
+        if not under_protected:
+            candidates.append(BASE_DIR / 'media')
+    else:
+        candidates.append(BASE_DIR / 'media')
+    candidates.append(Path(tempfile.gettempdir()) / 'EspritHubJournal' / 'media')
+    # Dernier recours même sous Desktop
+    if under_protected:
+        candidates.append(BASE_DIR / 'media')
+
+    seen = set()
+    for path in candidates:
+        key = str(path)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            sub = path / 'personnes'
+            sub.mkdir(parents=True, exist_ok=True)
+            probe = sub / '.write_probe'
+            probe.write_bytes(b'1')
+            probe.unlink(missing_ok=True)
+            return path
+        except OSError:
+            continue
+    fallback = Path(tempfile.gettempdir()) / 'EspritHubJournal' / 'media'
+    fallback.mkdir(parents=True, exist_ok=True)
+    return fallback
+
+
+MEDIA_ROOT = _writable_media_root()
+MEDIA_URL = '/media/'
+# Contourne le blocage Windows (.jpg/.png/.mp3…) via extensions neutres (.pic/.bin)
+STORAGES = {
+    'default': {
+        'BACKEND': 'journal.safe_storage.WindowsSafeStorage',
+        'OPTIONS': {'location': str(MEDIA_ROOT)},
+    },
+    'staticfiles': {
+        'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
+    },
+}
+DEFAULT_FILE_STORAGE = 'journal.safe_storage.WindowsSafeStorage'
 
 AUTHENTICATION_BACKENDS = [
     'accounts.backends.UsernameOrEmailBackend',

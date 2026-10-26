@@ -4,8 +4,22 @@
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
-  function refreshIcons() {
-    if (window.lucide) window.lucide.createIcons();
+  let iconTimer = 0;
+  function refreshIcons(scope) {
+    if (!window.lucide) return;
+    // Debounce + scope : éviter de rescanner tout le DOM à chaque poll
+    window.clearTimeout(iconTimer);
+    iconTimer = window.setTimeout(() => {
+      try {
+        if (scope && scope.nodeType === 1) {
+          window.lucide.createIcons({ root: scope });
+        } else {
+          window.lucide.createIcons();
+        }
+      } catch (_) {
+        window.lucide.createIcons();
+      }
+    }, 30);
   }
 
   /* ---------- Accessible field errors ---------- */
@@ -185,6 +199,30 @@
     });
   }
 
+  /* ---------- Journal filters panel (toggle) ---------- */
+  function initFilterPanel() {
+    $$("[data-filter-shell]").forEach((shell) => {
+      const toggle = $("[data-filter-toggle]", shell);
+      const panel = $("[data-filter-panel]", shell);
+      if (!toggle || !panel) return;
+      toggle.addEventListener("click", () => {
+        const open = shell.hasAttribute("data-filters-open");
+        if (open) {
+          shell.removeAttribute("data-filters-open");
+          panel.hidden = true;
+          toggle.setAttribute("aria-expanded", "false");
+          toggle.classList.remove("is-active");
+        } else {
+          shell.setAttribute("data-filters-open", "");
+          panel.hidden = false;
+          toggle.setAttribute("aria-expanded", "true");
+          toggle.classList.add("is-active");
+          refreshIcons(panel);
+        }
+      });
+    });
+  }
+
   /* ---------- Image preview ---------- */
   function initPreviews() {
     $$("[data-preview-input]").forEach((input) => {
@@ -200,51 +238,259 @@
     });
   }
 
-  /* ---------- Voice recorder + Groq Whisper fill Contenu ---------- */
+  /* ---------- Voice recorder + live dictée + Groq Whisper ---------- */
   function formatTime(seconds) {
     const m = Math.floor(seconds / 60);
     const s = Math.floor(seconds % 60);
     return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   }
 
+  function placeCaretEnd(el) {
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    const len = el.value.length;
+    try {
+      el.setSelectionRange(len, len);
+    } catch (_) { /* ignore */ }
+    el.scrollTop = el.scrollHeight;
+  }
+
   function initRecorder() {
     const root = $("[data-recorder]");
     if (!root) return;
     const fileInput = document.getElementById(root.dataset.audioInput);
-    const textArea = document.getElementById(root.dataset.textInput);
-    const startBtn = $("[data-rec-start]", root);
-    const stopBtn = $("[data-rec-stop]", root);
+    const textArea =
+      document.getElementById(root.dataset.textInput) ||
+      document.querySelector("#id_content") ||
+      document.querySelector('textarea[name="content"]');
+    const toggleBtn = $("[data-rec-toggle]", root);
     const discardBtn = $("[data-rec-discard]", root);
     const timer = $("[data-rec-timer]", root);
     const status = $("[data-rec-status]", root);
     const player = $("[data-rec-player]", root);
-    const fillToggle = $("[data-rec-fill-content]", root);
     const unsupported = $("[data-rec-unsupported]", root);
     const transcribeUrl = root.dataset.transcribeUrl || "";
+    const emojiBase = root.dataset.emojiBase || "/static/img/emojis/";
+    const sentimentBox = $("[data-rec-sentiment]", root);
+    const sentimentEmoji = $("[data-rec-sentiment-emoji]", root);
+    const sentimentLabel = $("[data-rec-sentiment-label]", root);
+    const sentimentRaison = $("[data-rec-sentiment-raison]", root);
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
-    if (!navigator.mediaDevices || !window.MediaRecorder) {
-      startBtn.disabled = true;
-      unsupported.hidden = false;
+    if (!toggleBtn || !navigator.mediaDevices || !window.MediaRecorder) {
+      if (toggleBtn) toggleBtn.disabled = true;
+      if (unsupported) unsupported.hidden = false;
+      if (toggleBtn) toggleBtn.dataset.recPhase = "error";
       return;
     }
 
-    let recorder, stream, chunks = [], startedAt = 0, ticker;
+    let recorder = null;
+    let stream = null;
+    let chunks = [];
+    let startedAt = 0;
+    let ticker = null;
+    let recognition = null;
+    let wantLive = false;
+    let liveFinal = "";
+    let baseContent = "";
+    let successTimer = null;
+    let busy = false;
+    let liveSeq = 0;
+    let whisperBusy = false;
+    let pendingWhisper = false;
+    let lastWhisperText = "";
 
-    function setState(state) {
-      root.dataset.state = state;
-      startBtn.hidden = state === "recording" || state === "transcribing";
-      stopBtn.hidden = state !== "recording";
-      discardBtn.hidden = state !== "recorded";
-      player.hidden = state !== "recorded";
-      startBtn.disabled = state === "transcribing";
+    function setPhase(phase) {
+      toggleBtn.dataset.recPhase = phase;
+      if (phase === "idle") toggleBtn.setAttribute("aria-label", "Démarrer");
+      else if (phase === "recording") toggleBtn.setAttribute("aria-label", "Arrêter");
+      else toggleBtn.setAttribute("aria-label", "Note vocale");
+      refreshIcons();
     }
 
-    async function fillContentFromWhisper(file) {
-      if (!transcribeUrl || !fillToggle || !fillToggle.checked || !textArea) return;
-      status.textContent = "Transcription complète en cours (Whisper)…";
-      setState("transcribing");
+    function hideSentiment() {
+      if (!sentimentBox) return;
+      sentimentBox.hidden = true;
+      sentimentBox.className = "voice-sentiment-badge is-pending";
+    }
+
+    function showSentimentPending() {
+      if (!sentimentBox) return;
+      sentimentBox.hidden = false;
+      sentimentBox.className = "voice-sentiment-badge is-pending";
+      if (sentimentEmoji) sentimentEmoji.src = `${emojiBase}pending.svg`;
+      if (sentimentLabel) sentimentLabel.textContent = "Analyse du sentiment…";
+      if (sentimentRaison) sentimentRaison.textContent = "";
+    }
+
+    function applyMoodRadio(mood) {
+      if (!mood) return;
+      const radio = document.querySelector(`input[name="mood"][value="${mood}"]`);
+      if (radio) {
+        radio.checked = true;
+        radio.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }
+
+    /** Détection locale instantanée (même logique que le serveur) — pas d’attente LLM. */
+    function detectMoodLocal(text) {
+      const t = String(text || "").toLowerCase();
+      if (!t.trim()) return null;
+      const scores = { rayonnant: 0, heureux: 0, paisible: 0, calme: 0, difficile: 0 };
+      const lex = {
+        rayonnant: ["rayonnant", "passion", "passionné", "passionnee", "génial", "geniale", "extraordinaire", "fantastique", "incroyable", "euphor", "excité", "excite", "enthousias", "merveilleux", "trop bien", "kiff"],
+        heureux: ["heureux", "heureuse", "joie", "content", "contente", "sourire", "rire", "amour", "amis", "amie", "merci", "bonne journée", "plaisir", "motiv", "positif", "école", "ecole", "proche", "bien"],
+        paisible: ["paisible", "serein", "sereine", "apais", "doux", "douce", "tranquill", "zen", "harmonie", "gratitude"],
+        calme: ["calme", "neutre", "normal", "ordinaire", "okay", "rien de spécial", "rien de special"],
+        difficile: ["triste", "mal", "fatigue", "fatigué", "fatiguee", "stress", "peur", "colère", "colere", "énervé", "enerve", "difficile", "douleur", "pleur", "seul", "seule", "anxiété", "anxiete", "déprimé", "horrible", "nul", "négatif", "negatif", "angoiss", "galère", "galere"],
+      };
+      Object.keys(lex).forEach((mood) => {
+        lex[mood].forEach((w) => {
+          if (t.includes(w)) scores[mood] += 1;
+        });
+      });
+      if (t.includes("passion")) scores.rayonnant += 2;
+      if (t.includes("ami")) scores.heureux += 1;
+      let best = "calme";
+      let max = -1;
+      Object.keys(scores).forEach((k) => {
+        if (scores[k] > max) {
+          max = scores[k];
+          best = k;
+        }
+      });
+      if (max <= 0) best = "calme";
+      const sentMap = { rayonnant: "positive", heureux: "positive", paisible: "neutral", calme: "neutral", difficile: "negative" };
+      const labelMap = { positive: "Positif", neutral: "Neutre", negative: "Négatif" };
+      const raisonMap = {
+        rayonnant: "Énergie très positive dans vos paroles.",
+        heureux: "Ton joyeux et positif détecté.",
+        paisible: "Ton apaisé détecté.",
+        calme: "Ton calme / neutre.",
+        difficile: "Ton plus difficile détecté.",
+      };
+      const key = sentMap[best];
+      return { humeur: best, key, label: labelMap[key], raison: raisonMap[best] };
+    }
+
+    function applyLocalSentimentFromText(text) {
+      const local = detectMoodLocal(text);
+      if (!local) {
+        hideSentiment();
+        return;
+      }
+      showSentiment(
+        { key: local.key, label: local.label, raison: local.raison, mood: local.humeur },
+        local.humeur
+      );
+    }
+
+    function showSentiment(sent, mood) {
+      if (!sentimentBox || !sent) return;
+      const moodLabels = {
+        rayonnant: "Rayonnant",
+        heureux: "Heureux",
+        paisible: "Paisible",
+        calme: "Calme",
+        difficile: "Difficile",
+      };
+      const key = sent.key || sent.label_en || "neutral";
+      const label = sent.label || key;
+      const raison = sent.raison || "";
+      const moodKey = mood || sent.mood || "";
+      const emojiFile = moodKey ? `${moodKey}.svg` : `${key}.svg`;
+      const title = moodKey && moodLabels[moodKey]
+        ? `${moodLabels[moodKey]} · ${label}`
+        : label;
+      sentimentBox.hidden = false;
+      sentimentBox.className = `voice-sentiment-badge is-${key}`;
+      if (sentimentEmoji) {
+        sentimentEmoji.src = sent.mood_emoji_url || sent.emoji_url || `${emojiBase}${emojiFile}`;
+        sentimentEmoji.alt = title;
+      }
+      if (sentimentLabel) sentimentLabel.textContent = title;
+      if (sentimentRaison) sentimentRaison.textContent = raison || "";
+      applyMoodRadio(moodKey);
+    }
+
+    function setLiveCaret(on) {
+      if (!textArea) return;
+      textArea.classList.toggle("is-live-dictating", Boolean(on));
+    }
+
+    function writeContent(livePart) {
+      if (!textArea) return;
+      const live = (livePart || "").replace(/\s+/g, " ").replace(/^\s+/, "");
+      textArea.value = `${baseContent}${live}`;
+      textArea.dispatchEvent(new Event("input", { bubbles: true }));
+      placeCaretEnd(textArea);
+    }
+
+    function paintSpeech(interim) {
+      writeContent(`${liveFinal}${interim || ""}`);
+    }
+
+    function stopSpeechRecognition() {
+      wantLive = false;
+      if (!recognition) return;
+      try {
+        recognition.onend = null;
+        recognition.onresult = null;
+        recognition.onerror = null;
+        recognition.abort();
+      } catch (_) {}
+      recognition = null;
+    }
+
+    function startSpeechRecognition() {
+      // Bonus navigateur (Chrome/Edge). Whisper par chunks reste la source fiable.
+      if (!SpeechRecognition || !textArea) return;
+      stopSpeechRecognition();
+      wantLive = true;
+      liveFinal = "";
+      recognition = new SpeechRecognition();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+      recognition.lang = "fr-FR";
+      recognition.onresult = (event) => {
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const piece = event.results[i][0].transcript || "";
+          if (event.results[i].isFinal) liveFinal += `${piece} `;
+          else interim += piece;
+        }
+        // Si Whisper a déjà du texte, on ne remplace pas (évite clignotement)
+        if (!lastWhisperText) paintSpeech(interim);
+      };
+      recognition.onerror = () => {};
+      recognition.onend = () => {
+        if (!wantLive) return;
+        window.setTimeout(() => {
+          if (!wantLive || !recognition) return;
+          try { recognition.start(); } catch (_) {}
+        }, 40);
+      };
+      try { recognition.start(); } catch (_) {}
+    }
+
+    async function whisperCumulative() {
+      if (!transcribeUrl || !textArea || chunks.length === 0) return;
+      if (whisperBusy) {
+        pendingWhisper = true;
+        return;
+      }
+      whisperBusy = true;
+      const seq = ++liveSeq;
+      const type = (recorder && recorder.mimeType) || "audio/webm";
+      const blob = new Blob(chunks, { type });
+      if (blob.size < 1200) {
+        whisperBusy = false;
+        return;
+      }
       const body = new FormData();
-      body.append("audio", file, file.name);
+      body.append("audio", blob, `live-${Date.now()}.webm`);
+      body.append("live", "1");
       try {
         const response = await fetch(transcribeUrl, {
           method: "POST",
@@ -252,57 +498,88 @@
           credentials: "same-origin",
           body,
         });
-        let data = {};
-        try {
-          data = await response.json();
-        } catch (_) {
-          data = {};
+        const data = await response.json().catch(() => ({}));
+        if (seq === liveSeq && data && data.ok && data.text) {
+          lastWhisperText = String(data.text).trim();
+          writeContent(lastWhisperText);
         }
-        if (!response.ok || data.ok === false) {
-          throw new Error(data.error || "La transcription a échoué.");
+      } catch (_) {
+        /* ignore chunk errors */
+      } finally {
+        whisperBusy = false;
+        if (pendingWhisper && root.dataset.state === "recording") {
+          pendingWhisper = false;
+          whisperCumulative();
         }
-        const transcript = (data.text || "").trim();
-        if (!transcript) {
-          status.textContent = "Aucune parole détectée. Réessayez en parlant clairement.";
-          setState("recorded");
-          return;
-        }
-        const existing = (textArea.value || "").trim();
-        // Remplace la dictée partielle éventuelle : si le contenu est vide ou très court, on met le texte Whisper complet.
-        // Sinon on ajoute la transcription complète en dessous pour ne rien perdre.
-        if (!existing) {
-          textArea.value = transcript;
-        } else if (transcript.includes(existing) || existing.length < 40) {
-          textArea.value = transcript;
-        } else if (!existing.includes(transcript)) {
-          textArea.value = `${existing}\n\n${transcript}`;
-        }
-        textArea.dispatchEvent(new Event("input", { bubbles: true }));
-        status.textContent = `Transcription complète prête (${data.source || "Whisper"}). Vérifiez le champ Contenu.`;
-      } catch (error) {
-        status.textContent = error.message || "Transcription impossible. L’audio est quand même joint.";
       }
-      setState("recorded");
     }
 
-    startBtn.addEventListener("click", async () => {
+    function setState(state) {
+      root.dataset.state = state;
+      const showDone = state === "recorded" || state === "success";
+      if (discardBtn) discardBtn.hidden = !showDone;
+      if (player) player.hidden = !showDone;
+      toggleBtn.disabled = state === "loading";
+      if (state === "idle") setPhase("idle");
+      else if (state === "recording") setPhase("recording");
+      else if (state === "loading") setPhase("loading");
+      else setPhase("success");
+    }
+
+    function finishOk() {
+      setLiveCaret(false);
+      setState("success");
+      if (status) status.textContent = "";
+      window.clearTimeout(successTimer);
+      successTimer = window.setTimeout(() => {
+        if (root.dataset.state === "success") setState("recorded");
+      }, 1200);
+    }
+
+    async function startRecording() {
+      if (busy) return;
+      busy = true;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      } catch (error) {
-        status.textContent = "Accès au micro refusé. Autorisez le micro dans votre navigateur ou importez un fichier audio.";
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true },
+        });
+      } catch (_) {
+        setPhase("error");
+        busy = false;
         return;
       }
+
       chunks = [];
+      liveFinal = "";
+      lastWhisperText = "";
+      liveSeq = 0;
+      pendingWhisper = false;
+      const existing = textArea ? (textArea.value || "").trimEnd() : "";
+      baseContent = existing ? `${existing}\n` : "";
+      setLiveCaret(true);
+      if (textArea) placeCaretEnd(textArea);
+
       const preferred = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus"
         : MediaRecorder.isTypeSupported("audio/webm")
           ? "audio/webm"
           : "";
       recorder = preferred ? new MediaRecorder(stream, { mimeType: preferred }) : new MediaRecorder(stream);
-      recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+
+      recorder.ondataavailable = (event) => {
+        if (!event.data || !event.data.size) return;
+        chunks.push(event.data);
+        // Whisper live moins fréquent (évite de saturer le serveur)
+        if (root.dataset.state === "recording" && transcribeUrl && chunks.length % 2 === 0) {
+          whisperCumulative();
+        }
+      };
+
       recorder.onstop = async () => {
-        stream.getTracks().forEach((track) => track.stop());
-        const type = recorder.mimeType || "audio/webm";
+        stopSpeechRecognition();
+        if (stream) stream.getTracks().forEach((track) => track.stop());
+        stream = null;
+        const type = (recorder && recorder.mimeType) || "audio/webm";
         const extension = type.includes("ogg") ? "ogg" : type.includes("mp4") ? "m4a" : "webm";
         const blob = new Blob(chunks, { type });
         const file = new File([blob], `note-vocale-${Date.now()}.${extension}`, { type });
@@ -311,34 +588,89 @@
           transfer.items.add(file);
           fileInput.files = transfer.files;
           fileInput.dispatchEvent(new Event("change", { bubbles: true }));
-          status.textContent = "Note vocale prête.";
-        } catch (error) {
-          status.textContent = "Votre navigateur ne permet pas de joindre l’enregistrement automatiquement. Importez un fichier audio.";
+        } catch (_) {}
+        if (player) player.src = URL.createObjectURL(blob);
+
+        // Humeur tout de suite à partir du texte déjà transcrit (pas d’attente LLM)
+        const existingText =
+          lastWhisperText ||
+          (textArea ? String(textArea.value || "").replace(baseContent, "").trim() : "") ||
+          (textArea ? String(textArea.value || "").trim() : "");
+        if (existingText.length >= 8) {
+          applyLocalSentimentFromText(existingText);
         }
-        player.src = URL.createObjectURL(blob);
-        setState("recorded");
-        await fillContentFromWhisper(file);
+
+        finishOk();
+        busy = false;
+
+        // Passe Whisper finale en arrière-plan (sans bloquer l’UI ni le sentiment)
+        if (transcribeUrl && blob.size > 800 && existingText.length < 12) {
+          try {
+            const body = new FormData();
+            body.append("audio", file, file.name);
+            body.append("live", "1");
+            const response = await fetch(transcribeUrl, {
+              method: "POST",
+              headers: { "X-CSRFToken": csrfToken(), Accept: "application/json" },
+              credentials: "same-origin",
+              body,
+            });
+            const data = await response.json().catch(() => ({}));
+            if (data && data.ok && data.text) {
+              writeContent(String(data.text).trim());
+              applyLocalSentimentFromText(String(data.text).trim());
+            }
+          } catch (_) {
+            /* ignore */
+          }
+        } else if (existingText.length >= 8) {
+          applyLocalSentimentFromText(existingText);
+        }
       };
-      recorder.start(1000);
+
+      // timeslice ~3.5s → moins d’appels Whisper pendant l’enregistrement
+      recorder.start(3500);
       startedAt = Date.now();
-      timer.textContent = "00:00";
-      ticker = window.setInterval(() => { timer.textContent = formatTime((Date.now() - startedAt) / 1000); }, 500);
-      status.textContent = "Enregistrement en cours… Parlez clairement, puis Arrêter.";
+      if (timer) timer.textContent = "00:00";
+      ticker = window.setInterval(() => {
+        if (timer) timer.textContent = formatTime((Date.now() - startedAt) / 1000);
+      }, 200);
       setState("recording");
-    });
+      startSpeechRecognition();
+      busy = false;
+    }
 
-    stopBtn.addEventListener("click", () => {
+    function stopRecording() {
       window.clearInterval(ticker);
-      if (recorder && recorder.state !== "inactive") recorder.stop();
+      wantLive = false;
+      stopSpeechRecognition();
+      setState("loading");
+      if (recorder && recorder.state !== "inactive") {
+        try { recorder.stop(); } catch (_) { finishOk(); busy = false; }
+      } else {
+        finishOk();
+        busy = false;
+      }
+    }
+
+    toggleBtn.addEventListener("click", () => {
+      const state = root.dataset.state || "idle";
+      if (state === "recording") stopRecording();
+      else if (state === "idle" || state === "recorded" || state === "success" || state === "error") startRecording();
     });
 
-    discardBtn.addEventListener("click", () => {
-      fileInput.value = "";
-      player.removeAttribute("src");
-      timer.textContent = "00:00";
-      status.textContent = "Enregistrement supprimé.";
-      setState("idle");
-    });
+    if (discardBtn) {
+      discardBtn.addEventListener("click", () => {
+        stopSpeechRecognition();
+        window.clearTimeout(successTimer);
+        if (fileInput) fileInput.value = "";
+        if (player) player.removeAttribute("src");
+        if (timer) timer.textContent = "00:00";
+        setLiveCaret(false);
+        hideSentiment();
+        setState("idle");
+      });
+    }
 
     setState("idle");
   }
@@ -513,7 +845,9 @@
     const text = $("[data-voice-text]", root);
     const error = $("[data-voice-error]", root);
     const resume = $("[data-voice-resume]", root);
+    const resumeWrap = $("[data-voice-resume-wrap]", root);
     const meta = $("[data-voice-meta]", root);
+    const lang = $("[data-voice-lang]", root);
     const dia = $("[data-voice-diarisation]", root);
     const speakers = $("[data-voice-speakers]", root);
     const saveBtn = $("[data-voice-save]", root);
@@ -532,40 +866,111 @@
       error.hidden = !note.erreur;
       error.textContent = note.erreur || "";
     }
+    if (lang) {
+      if (note.langue_label) {
+        lang.hidden = false;
+        lang.innerHTML = `<i data-lucide="languages" aria-hidden="true"></i>Langue : ${note.langue_label}`;
+      } else {
+        lang.hidden = true;
+      }
+    }
     if (resume) {
       if (note.resume) {
-        resume.hidden = false;
-        resume.innerHTML = `<strong>Résumé :</strong> ${note.resume}`;
+        resume.textContent = note.resume;
+        if (resumeWrap) resumeWrap.hidden = false;
+        else resume.hidden = false;
+      } else if (resumeWrap) {
+        resumeWrap.hidden = true;
       }
     }
     if (meta) {
-      const bits = [];
-      if (note.langue_label) {
-        bits.push(`<span class="voice-chip">Langue : ${note.langue_label}</span>`);
-      }
       const sent = note.sentiment_voix || {};
       const label = sent.label || "";
       const key = sent.key || sent.label_en || "neutral";
-      const raison = sent.raison ? ` <small> — ${sent.raison}</small>` : "";
+      const raison = sent.raison || "";
+      const emojiBase = root.dataset.emojiBase || meta.dataset.emojiBase || "/static/img/emojis/";
+      const emojiSrc = sent.emoji_url || `${emojiBase}${key}.svg`;
       if (label) {
-        bits.push(
-          `<span class="voice-sentiment is-${key}" data-voice-sentiment>` +
-            `<i data-lucide="heart-pulse" aria-hidden="true"></i>` +
-            `Sentiment voix : <strong>${label}</strong>${raison}</span>`
-        );
+        meta.hidden = false;
+        meta.innerHTML =
+          `<div class="voice-emotion is-${key}" data-voice-sentiment>` +
+          `<img class="voice-emotion-emoji" src="${emojiSrc}" alt="" width="28" height="28" decoding="async">` +
+          `<div class="voice-emotion-body">` +
+          `<h3 class="voice-emotion-kicker">Analyse émotionnelle</h3>` +
+          `<p class="voice-emotion-label"><strong>${label}</strong></p>` +
+          (raison ? `<p class="voice-emotion-raison">${raison}</p>` : "") +
+          `</div></div>`;
+      } else if (note.statut === "terminee" || note.statut === "en_cours") {
+        meta.hidden = false;
+        meta.innerHTML =
+          `<div class="voice-emotion is-pending" data-voice-sentiment>` +
+          `<img class="voice-emotion-emoji" src="${emojiBase}pending.svg" alt="" width="28" height="28" decoding="async">` +
+          `<div class="voice-emotion-body">` +
+          `<h3 class="voice-emotion-kicker">Analyse émotionnelle</h3>` +
+          `<p class="voice-emotion-label"><strong>Analyse en cours…</strong></p>` +
+          `</div></div>`;
+      } else {
+        meta.hidden = true;
+        meta.innerHTML = "";
       }
-      meta.innerHTML = bits.join("");
-      refreshIcons();
     }
     if (dia && speakers) {
       const list = note.diarisation || [];
       if (list.length) {
         dia.hidden = false;
+        dia.removeAttribute("hidden");
+        let users = [];
+        try {
+          users = JSON.parse(speakers.dataset.users || "[]");
+        } catch (_) {
+          users = [];
+        }
         speakers.innerHTML = list
-          .map((u) => `<li><strong>${u.speaker || "Locuteur"}</strong> — ${u.text || ""}</li>`)
+          .map((u, i) => {
+            const idx = u.index != null ? u.index : i;
+            const indices = Array.isArray(u.indices) && u.indices.length ? u.indices.join(",") : String(idx);
+            const name = u.display_name || u.speaker || `Locuteur ${idx + 1}`;
+            const safeName = String(name).replace(/"/g, "&quot;");
+            const text = String(u.text || "").replace(/</g, "&lt;");
+            const passages = Number(u.passages) || (String(indices).split(",").filter(Boolean).length);
+            const photo = u.photo_url
+              ? `<img class="voice-speaker-avatar" src="${u.photo_url}" alt="" width="48" height="48" data-speaker-avatar>`
+              : `<span class="voice-speaker-avatar is-empty" data-speaker-avatar><i data-lucide="user" aria-hidden="true"></i></span>`;
+            const compte = String(u.compte_id || "");
+            const opts =
+              `<option value="">— Compte à taguer —</option>` +
+              users
+                .map((acc) => {
+                  const id = String(acc.id);
+                  const sel = id === compte ? " selected" : "";
+                  return `<option value="${id}"${sel}>${String(acc.label || "").replace(/</g, "&lt;")}</option>`;
+                })
+                .join("");
+            const badge =
+              passages > 1 ? `<span class="voice-speaker-passages">${passages} passages</span>` : "";
+            return (
+              `<li class="voice-speaker-item" data-speaker-index="${idx}" data-speaker-indices="${indices}">` +
+              `<div class="voice-speaker-head">` +
+              `<label class="voice-speaker-avatar-wrap" title="Changer la photo">${photo}` +
+              `<input type="file" accept="image/*" class="sr-only" data-speaker-photo></label>` +
+              `<div class="voice-speaker-fields">` +
+              `<div class="voice-speaker-name-row">` +
+              `<input class="input voice-speaker-input" type="text" value="${safeName}" data-speaker-name maxlength="120" placeholder="Nom">` +
+              badge +
+              `</div>` +
+              `<select class="input select voice-speaker-select" data-speaker-compte>${opts}</select>` +
+              `</div></div>` +
+              `<p class="voice-speaker-text">${text}</p>` +
+              `<div class="voice-speaker-actions">` +
+              `<button type="button" class="btn voice-btn-secondary btn-sm" data-speaker-save><i data-lucide="save" aria-hidden="true"></i>Enregistrer</button>` +
+              `<button type="button" class="btn voice-btn-primary btn-sm" data-speaker-tag ${compte ? "" : "disabled"}><i data-lucide="send" aria-hidden="true"></i>Envoyer à son compte</button>` +
+              `</div><p class="voice-feedback is-success" data-speaker-msg hidden></p></li>`
+            );
+          })
           .join("");
       }
     }
+    refreshIcons(root);
   }
 
   function initVoicePanel() {
@@ -575,6 +980,7 @@
     const retranscribeUrl = root.dataset.retranscribeUrl;
     const saveUrl = root.dataset.saveUrl;
     let timer = null;
+    let polls = 0;
 
     let lastStatut = $("[data-voice-status]", root)?.textContent || "";
 
@@ -585,27 +991,32 @@
         const data = await response.json();
         if (data.note) {
           applyVoiceNote(root, data.note);
-          if (data.note.statut === "en_cours" || data.note.statut === "en_attente") {
-            timer = window.setTimeout(poll, 2500);
+          const busy = data.note.statut === "en_cours" || data.note.statut === "en_attente";
+          if (busy && polls < 40) {
+            polls += 1;
+            timer = window.setTimeout(poll, 4000);
           } else if (
             data.note.statut === "terminee" &&
             /cours|attente/i.test(lastStatut) &&
             (data.note.transcription_corrigee || data.note.transcription_brute)
           ) {
-            // Recharge pour afficher le texte fusionné dans l’entrée
             window.location.reload();
             return;
           }
           lastStatut = data.note.statut_label || data.note.statut || lastStatut;
         }
       } catch (_) {
-        timer = window.setTimeout(poll, 4000);
+        if (polls < 40) {
+          polls += 1;
+          timer = window.setTimeout(poll, 6000);
+        }
       }
     }
 
     $("[data-voice-retranscribe]", root)?.addEventListener("click", async (event) => {
       const btn = event.currentTarget;
       btn.disabled = true;
+      btn.classList.add("is-loading");
       try {
         const data = await postJson(retranscribeUrl, {});
         applyVoiceNote(root, data.note);
@@ -619,6 +1030,7 @@
         }
       } finally {
         btn.disabled = false;
+        btn.classList.remove("is-loading");
         refreshIcons();
       }
     });
@@ -626,13 +1038,21 @@
     $("[data-voice-save]", root)?.addEventListener("click", async (event) => {
       const btn = event.currentTarget;
       const text = $("[data-voice-text]", root);
+      const ok = $("[data-voice-save-ok]", root);
       btn.disabled = true;
+      if (ok) ok.hidden = true;
       try {
         const data = await postJson(saveUrl, {
           transcription_corrigee: text ? text.value : "",
           apply_to_entry: true,
         });
         applyVoiceNote(root, data.note);
+        if (ok) {
+          ok.hidden = false;
+          window.setTimeout(() => {
+            ok.hidden = true;
+          }, 2500);
+        }
       } catch (error) {
         const err = $("[data-voice-error]", root);
         if (err) {
@@ -644,10 +1064,134 @@
       }
     });
 
+    // Poll uniquement si traitement en cours (pas si Terminée / vide au repos)
     const initial = $("[data-voice-status]", root)?.textContent || "";
-    if (/cours|attente/i.test(initial) || !($("[data-voice-text]", root)?.value || "").trim()) {
+    if (/cours|attente/i.test(initial)) {
       poll();
     }
+
+    const speakerUrl = root.dataset.speakerUrl || "";
+    const speakerTagUrl = root.dataset.speakerTagUrl || "";
+
+    async function saveSpeakerItem(item, { silent } = {}) {
+      if (!speakerUrl || !item) return null;
+      const index = item.dataset.speakerIndex;
+      const indices = item.dataset.speakerIndices || index;
+      const msg = $("[data-speaker-msg]", item);
+      const body = new FormData();
+      body.append("index", index);
+      body.append("indices", indices);
+      body.append("name", ($("[data-speaker-name]", item)?.value || "").trim());
+      body.append("compte_id", $("[data-speaker-compte]", item)?.value || "");
+      const photo = $("[data-speaker-photo]", item)?.files?.[0];
+      if (photo) body.append("photo", photo);
+      const response = await fetch(speakerUrl, {
+        method: "POST",
+        headers: { "X-CSRFToken": csrfToken(), Accept: "application/json" },
+        credentials: "same-origin",
+        body,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.error || "Enregistrement impossible.");
+      applyVoiceNote(root, data.note);
+      if (msg && !silent) {
+        msg.hidden = false;
+        msg.className = "voice-feedback is-success";
+        msg.textContent = photo ? "Photo et nom enregistrés." : "Locuteur enregistré.";
+        window.setTimeout(() => {
+          msg.hidden = true;
+        }, 2200);
+      }
+      refreshIcons(root);
+      return data;
+    }
+
+    root.addEventListener("change", async (event) => {
+      const photoInput = event.target.closest("[data-speaker-photo]");
+      if (!photoInput || !photoInput.files || !photoInput.files[0]) return;
+      const item = photoInput.closest("[data-speaker-index]");
+      if (!item) return;
+      const url = URL.createObjectURL(photoInput.files[0]);
+      const old = $("[data-speaker-avatar]", item);
+      const img = document.createElement("img");
+      img.className = "voice-speaker-avatar";
+      img.width = 48;
+      img.height = 48;
+      img.setAttribute("data-speaker-avatar", "");
+      img.src = url;
+      if (old) old.replaceWith(img);
+      // Enregistrement auto dès qu’une photo est choisie → elle apparaît pour tous les passages combinés
+      const nameInput = $("[data-speaker-name]", item);
+      if (nameInput && !(nameInput.value || "").trim()) {
+        nameInput.value = "Locuteur";
+      }
+      try {
+        await saveSpeakerItem(item);
+      } catch (error) {
+        const msg = $("[data-speaker-msg]", item);
+        if (msg) {
+          msg.hidden = false;
+          msg.className = "voice-feedback is-error";
+          msg.textContent = error.message || "Photo non enregistrée.";
+        }
+      }
+    });
+
+    root.addEventListener("click", async (event) => {
+      const saveBtn = event.target.closest("[data-speaker-save]");
+      const tagBtn = event.target.closest("[data-speaker-tag]");
+      if (!saveBtn && !tagBtn) return;
+      const item = event.target.closest("[data-speaker-index]");
+      if (!item) return;
+      const index = item.dataset.speakerIndex;
+      const msg = $("[data-speaker-msg]", item);
+
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        try {
+          await saveSpeakerItem(item);
+        } catch (error) {
+          if (msg) {
+            msg.hidden = false;
+            msg.className = "voice-feedback is-error";
+            msg.textContent = error.message || "Erreur.";
+          }
+        } finally {
+          saveBtn.disabled = false;
+          refreshIcons(root);
+        }
+        return;
+      }
+
+      if (tagBtn) {
+        if (!speakerTagUrl || tagBtn.disabled) return;
+        tagBtn.disabled = true;
+        try {
+          const indices = (item.dataset.speakerIndices || String(index))
+            .split(",")
+            .map((x) => Number(x.trim()))
+            .filter((n) => !Number.isNaN(n));
+          const data = await postJson(speakerTagUrl, { index: Number(index), indices });
+          if (msg) {
+            msg.hidden = false;
+            msg.className = "voice-feedback is-success";
+            msg.textContent = data.sent_to
+              ? `Envoyé à @${data.sent_to}.`
+              : "Notification envoyée.";
+            window.setTimeout(() => { msg.hidden = true; }, 2500);
+          }
+        } catch (error) {
+          if (msg) {
+            msg.hidden = false;
+            msg.className = "voice-feedback is-error";
+            msg.textContent = error.message || "Envoi impossible.";
+          }
+        } finally {
+          tagBtn.disabled = false;
+          refreshIcons(root);
+        }
+      }
+    });
   }
 
   function initIlluPanel() {
@@ -801,6 +1345,7 @@
     initToggles();
     initSearchShortcut();
     initAutoSubmit();
+    initFilterPanel();
     initPreviews();
     initRecorder();
     initAiForm();

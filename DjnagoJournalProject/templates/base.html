@@ -8,15 +8,15 @@
   <meta name="theme-color" content="#0212EE">
   <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
   <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
-  <link rel="stylesheet" href="{% static 'css/core.css' %}">
+  <link rel="stylesheet" href="{% static 'css/core.css' %}?v=2">
   {% block styles %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
   <a class="skip-link" href="#main">Aller au contenu</a>
   {% block body %}{% endblock %}
   {% include "partials/confirm_dialog.html" %}
-  <script src="{% static 'vendor/lucide.min.js' %}"></script>
-  <script src="{% static 'js/app.js' %}?v=11"></script>
+  <script src="{% static 'js/icons-lite.js' %}?v=3" defer></script>
+  <script src="{% static 'js/app.js' %}?v=25" defer></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

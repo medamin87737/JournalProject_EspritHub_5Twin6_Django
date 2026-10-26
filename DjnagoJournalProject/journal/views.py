@@ -167,20 +167,9 @@ def dashboard(request):
 
 
 def _prompt_du_jour(request):
-    """Cache le prompt Gemini une fois par jour et par utilisateur (session)."""
+    """Lit uniquement le cache session — jamais d’appel LLM au chargement de page."""
     today = timezone.localdate().isoformat()
-    cache_key = f'prompt_du_jour:{today}'
-    cached = request.session.get(cache_key)
-    if cached:
-        return cached
-    if not journal_ai.llm_configured():
-        return None
-    try:
-        prompt = journal_ai.prompt_du_jour(request.user, timezone.localdate())
-    except journal_ai.AIUnavailable:
-        return None
-    request.session[cache_key] = prompt
-    return prompt
+    return request.session.get(f'prompt_du_jour:{today}')
 
 
 def _json_body(request):
@@ -368,12 +357,8 @@ def entry_detail(request, pk):
     older = entries.filter(
         Q(entry_date__lt=entry.entry_date) | Q(entry_date=entry.entry_date, created_at__lt=entry.created_at)
     ).first()
+    # Pas d’appel LLM ici — page légère / rapide
     similar = []
-    if journal_ai.gemini_configured() and (entry.content or entry.title):
-        try:
-            similar = journal_ai.entrees_similaires(entry, limit=4)
-        except journal_ai.AIUnavailable:
-            similar = []
     try:
         note_vocale = entry.note_vocale
     except NoteVocale.DoesNotExist:
@@ -382,7 +367,19 @@ def entry_detail(request, pk):
     principale = next((i for i in illustrations if i.est_principale and i.statut == ImageGeneree.Statut.TERMINEE), None)
     if principale is None:
         principale = next((i for i in illustrations if i.statut == ImageGeneree.Statut.TERMINEE and i.image), None)
-    mood_style = image_ai.suggest_style(mood=entry.mood, title=entry.title, content=entry.content)
+    # Style local uniquement (pas de Groq/Gemini à l’affichage)
+    mood_style = image_ai.suggest_style(mood=entry.mood, title='', content='')
+    note_speakers = _enrich_diarisation(note_vocale) if note_vocale else []
+    personnes = []
+    taggable_users = []
+    if note_vocale:
+        from django.contrib.auth import get_user_model
+
+        User = get_user_model()
+        personnes = list(Personne.objects.filter(author=request.user).select_related('compte')[:40])
+        taggable_users = list(
+            User.objects.filter(is_active=True).exclude(pk=request.user.pk).order_by('username')[:40]
+        )
     return render(
         request,
         'front/entry_detail.html',
@@ -393,6 +390,9 @@ def entry_detail(request, pk):
             'similar': similar,
             'ai_ready': journal_ai.llm_configured(),
             'note_vocale': note_vocale,
+            'note_speakers': note_speakers,
+            'personnes': personnes,
+            'taggable_users': taggable_users,
             'voice_keys': {
                 'groq': voice_ai.groq_stt_configured(),
                 'hf': voice_ai.hf_configured(),
@@ -515,7 +515,11 @@ def entry_media(request, pk, kind):
         handle = field.open('rb')
     except FileNotFoundError:
         raise Http404
-    content_type = mimetypes.guess_type(field.name)[0] or 'application/octet-stream'
+    from .safe_storage import sniff_content_type
+
+    header = handle.read(32)
+    handle.seek(0)
+    content_type = sniff_content_type(field.name, header)
     response = FileResponse(handle, content_type=content_type)
     response['Cache-Control'] = 'private, max-age=3600'
     return response
@@ -743,7 +747,20 @@ def ai_auto_tags(request):
 @_ai_json
 def ai_detect_mood(request):
     body = _json_body(request)
-    result = journal_ai.detecter_humeur(title=body.get('title', ''), content=body.get('content', ''))
+    content = body.get('content', '') or ''
+    title = body.get('title', '') or ''
+    # Local d’abord (instantané) — LLM optionnel en secours
+    local = voice_ai.mood_from_text_local(f'{title}\n{content}'.strip())
+    if local.get('humeur'):
+        return JsonResponse(
+            {
+                'ok': True,
+                'humeur': local['humeur'],
+                'raison': local.get('raison') or '',
+                'source': 'local',
+            }
+        )
+    result = journal_ai.detecter_humeur(title=title, content=content)
     return JsonResponse({'ok': True, **result})
 
 
@@ -781,12 +798,23 @@ def ai_transcribe_audio(request):
     import tempfile
     from pathlib import Path
 
-    suffix = Path(getattr(upload, 'name', '') or 'note.webm').suffix or '.webm'
+    original_name = Path(getattr(upload, 'name', '') or 'note.webm').name
+    suffix = Path(original_name).suffix.lower() or '.webm'
+    # Windows Controlled Folder Access bloque souvent .wav/.mp3 dans %TEMP%
+    disk_suffix = suffix if suffix not in {'.wav', '.mp3', '.m4a', '.mpeg'} else '.bin'
     try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=disk_suffix) as tmp:
             for chunk in upload.chunks():
                 tmp.write(chunk)
             tmp_path = Path(tmp.name)
+        # Garder une extension lisible pour le MIME Groq
+        named = tmp_path.with_name(tmp_path.stem + (suffix if suffix != disk_suffix else disk_suffix))
+        if named != tmp_path:
+            try:
+                tmp_path.replace(named)
+                tmp_path = named
+            except OSError:
+                pass
         try:
             result = voice_ai.transcribe_best_effort(tmp_path)
         finally:
@@ -805,22 +833,130 @@ def ai_transcribe_audio(request):
             {'ok': False, 'error': 'Aucune parole détectée. Réessayez en parlant plus clairement.'},
             status=422,
         )
-    # Nettoyage léger si LLM dispo (sinon texte Whisper brut complet)
+    # Mode live : texte brut immédiat (pas de nettoyage LLM)
+    live_mode = str(request.POST.get('live') or request.GET.get('live') or '') in ('1', 'true', 'True')
+    want_sentiment = str(request.POST.get('sentiment') or '') in ('1', 'true', 'True')
     cleaned = text
-    if journal_ai.llm_configured():
+    if not live_mode and journal_ai.llm_configured():
         try:
             cleaned = voice_ai.nettoyer_transcription(text, result.get('language') or '')
         except journal_ai.AIUnavailable:
             cleaned = text
-    return JsonResponse(
-        {
-            'ok': True,
-            'text': cleaned or text,
-            'text_brut': text,
-            'language': result.get('language') or '',
-            'source': result.get('source') or '',
-        }
-    )
+
+    payload = {
+        'ok': True,
+        'text': cleaned or text,
+        'text_brut': text,
+        'language': result.get('language') or '',
+        'source': result.get('source') or '',
+    }
+
+    # Sentiment + humeur : local instantané (pas de LLM — trop lent / bloquant)
+    if want_sentiment and (cleaned or text):
+        body_text = (cleaned or text).strip()
+        mood = voice_ai.mood_from_text_local(body_text)
+        sentiment = voice_ai.sentiment_from_text_local(body_text)
+        payload['sentiment_voix'] = sentiment or {}
+        payload['humeur'] = (mood or {}).get('humeur') or ''
+        payload['humeur_raison'] = (mood or {}).get('raison') or (sentiment or {}).get('raison') or ''
+
+    return JsonResponse(payload)
+
+
+def _speaker_group_key(segment: dict, index: int) -> str:
+    """Clé de regroupement : même personne / même nom = une seule carte."""
+    pid = str(segment.get('personne_id') or '').strip()
+    if pid:
+        return f'p:{pid}'
+    name = (segment.get('speaker') or segment.get('display_name') or '').strip().lower()
+    if name and not name.startswith('locuteur') and not name.startswith('speaker'):
+        return f'n:{name}'
+    spk = str(segment.get('speaker_id') or segment.get('speaker') or index).strip().lower()
+    return f's:{spk}'
+
+
+def _enrich_diarisation(note: NoteVocale):
+    """Ajoute photo / compte, et combine les passages du même locuteur.
+
+    Si aucune diarisation API : crée une carte à partir de la transcription
+    pour que photo / nom soient toujours utilisables.
+    """
+    raw = list(note.diarisation or [])
+    if not raw:
+        text = (note.transcription_corrigee or note.transcription_brute or '').strip()
+        if text:
+            raw = [{'speaker': 'Locuteur 1', 'text': text, 'start': 0, 'end': 0}]
+    ids = [str(u.get('personne_id')) for u in raw if isinstance(u, dict) and u.get('personne_id')]
+    personnes = {}
+    if ids:
+        for p in Personne.objects.filter(pk__in=ids).select_related('compte'):
+            personnes[str(p.pk)] = p
+
+    enriched = []
+    for i, u in enumerate(raw):
+        if not isinstance(u, dict):
+            continue
+        item = dict(u)
+        item['index'] = i
+        pid = str(item.get('personne_id') or '')
+        p = personnes.get(pid)
+        if p:
+            # Nom / photo de la fiche Personne (prioritaires pour l’UI)
+            item['speaker'] = p.nom or item.get('speaker') or f'Locuteur {i + 1}'
+            item['display_name'] = p.nom or item.get('speaker') or f'Locuteur {i + 1}'
+            item['personne_id'] = str(p.pk)
+            bust = int(p.updated_at.timestamp()) if p.updated_at else 0
+            item['photo_url'] = (
+                f"{reverse('journal:personne_media', args=[p.pk])}?v={bust}" if p.photo else ''
+            )
+            if p.compte_id:
+                item['compte_id'] = str(p.compte_id)
+                item['compte_label'] = p.compte.get_username()
+            else:
+                item['compte_id'] = ''
+                item['compte_label'] = ''
+        else:
+            item['display_name'] = item.get('speaker') or f'Locuteur {i + 1}'
+            item['photo_url'] = item.get('photo_url') or ''
+            item['compte_id'] = item.get('compte_id') or ''
+            item['compte_label'] = item.get('compte_label') or ''
+        enriched.append(item)
+
+    # Fusion : plusieurs passages → une carte (textes combinés, 1 photo / 1 nom)
+    groups = {}
+    order = []
+    for item in enriched:
+        key = _speaker_group_key(item, item['index'])
+        if key not in groups:
+            groups[key] = {
+                **item,
+                'indices': [item['index']],
+                'texts': [item.get('text') or ''],
+            }
+            order.append(key)
+        else:
+            g = groups[key]
+            g['indices'].append(item['index'])
+            if item.get('text'):
+                g['texts'].append(item['text'])
+            # Préférer les infos les plus riches
+            if item.get('photo_url') and not g.get('photo_url'):
+                g['photo_url'] = item['photo_url']
+            if item.get('personne_id') and not g.get('personne_id'):
+                g['personne_id'] = item['personne_id']
+                g['display_name'] = item.get('display_name') or g['display_name']
+                g['compte_id'] = item.get('compte_id') or g.get('compte_id') or ''
+                g['compte_label'] = item.get('compte_label') or g.get('compte_label') or ''
+
+    out = []
+    for key in order:
+        g = groups[key]
+        texts = [t.strip() for t in g.pop('texts', []) if (t or '').strip()]
+        g['text'] = '\n\n'.join(texts)
+        g['passages'] = len(g['indices'])
+        g['index'] = g['indices'][0]
+        out.append(g)
+    return out
 
 
 def _note_payload(note: NoteVocale):
@@ -834,7 +970,7 @@ def _note_payload(note: NoteVocale):
         'transcription_brute': note.transcription_brute,
         'transcription_corrigee': note.transcription_corrigee,
         'resume': note.resume,
-        'diarisation': note.diarisation or [],
+        'diarisation': _enrich_diarisation(note),
         'sentiment_voix': sentiment,
         'erreur': note.erreur,
         'est_prete': note.est_prete,
@@ -895,6 +1031,179 @@ def note_vocale_save_text(request, pk):
     return JsonResponse({'ok': True, 'note': _note_payload(note)})
 
 
+@member_required
+@require_POST
+def note_vocale_speaker_update(request, pk):
+    """Renommer un locuteur, photo, lier une Personne / un compte."""
+    from django.contrib.auth import get_user_model
+
+    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
+    try:
+        note = entry.note_vocale
+    except NoteVocale.DoesNotExist:
+        return JsonResponse({'ok': False, 'error': 'Pas de note vocale.'}, status=404)
+
+    diar = list(note.diarisation or [])
+    # Pas de diarisation API : créer un segment depuis la transcription
+    if not diar:
+        text = (note.transcription_corrigee or note.transcription_brute or '').strip()
+        diar = [{'speaker': 'Locuteur 1', 'text': text, 'start': 0, 'end': 0}]
+    # indices = tous les passages combinés d’un même locuteur
+    indices = []
+    raw_indices = (request.POST.get('indices') or '').strip()
+    if raw_indices:
+        for part in raw_indices.split(','):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                indices.append(int(part))
+            except ValueError:
+                pass
+    if not indices:
+        try:
+            indices = [int(request.POST.get('index', -1))]
+        except (TypeError, ValueError):
+            indices = [-1]
+    indices = [i for i in indices if 0 <= i < len(diar)]
+    if not indices:
+        return JsonResponse({'ok': False, 'error': 'Locuteur introuvable.'}, status=400)
+
+    name = (request.POST.get('name') or '').strip()[:120]
+    personne_id = (request.POST.get('personne_id') or '').strip()
+    compte_id = (request.POST.get('compte_id') or '').strip()
+    photo = request.FILES.get('photo')
+
+    personne = None
+    if personne_id:
+        personne = get_object_or_404(Personne, pk=personne_id, author=request.user)
+    elif name:
+        personne = Personne.objects.filter(author=request.user, nom__iexact=name).first()
+        if not personne:
+            personne = Personne(author=request.user, nom=name)
+            personne.save()
+
+    if personne:
+        if name and personne.nom != name:
+            personne.nom = name
+        if compte_id:
+            User = get_user_model()
+            compte = get_object_or_404(User, pk=compte_id, is_active=True)
+            if str(compte.pk) == str(request.user.pk):
+                return JsonResponse({'ok': False, 'error': 'Choisissez un autre compte que le vôtre.'}, status=400)
+            personne.compte = compte
+        elif 'compte_id' in request.POST and not compte_id:
+            personne.compte = None
+        try:
+            personne.save()
+        except Exception as exc:
+            return JsonResponse({'ok': False, 'error': f'Enregistrement impossible : {exc}'}, status=500)
+
+        if photo:
+            import uuid
+
+            from django.core.files.base import ContentFile
+
+            safe_name = f'{uuid.uuid4().hex}.pic'
+            try:
+                data = photo.read()
+                personne.photo.save(safe_name, ContentFile(data), save=True)
+            except OSError as exc:
+                return JsonResponse(
+                    {
+                        'ok': False,
+                        'error': (
+                            'Impossible d’enregistrer la photo. '
+                            'Redémarrez le serveur Django (MEDIA bascule hors Desktop). '
+                            f'Détail : {exc}'
+                        ),
+                    },
+                    status=503,
+                )
+            except Exception as exc:
+                return JsonResponse({'ok': False, 'error': f'Photo non enregistrée : {exc}'}, status=500)
+
+        for i in indices:
+            diar[i]['personne_id'] = str(personne.pk)
+            diar[i]['speaker'] = personne.nom
+    elif name:
+        for i in indices:
+            diar[i]['speaker'] = name
+
+    note.diarisation = diar
+    note.save(update_fields=['diarisation', 'updated_at'])
+    return JsonResponse({'ok': True, 'note': _note_payload(note)})
+
+
+@member_required
+@require_POST
+def note_vocale_speaker_tag(request, pk):
+    """Envoie le passage du locuteur en notification sur le compte lié."""
+    from .services import NotificationService
+
+    entry = get_object_or_404(EntreeJournal, pk=pk, author=request.user)
+    try:
+        note = entry.note_vocale
+    except NoteVocale.DoesNotExist:
+        return JsonResponse({'ok': False, 'error': 'Pas de note vocale.'}, status=404)
+
+    body = _json_body(request)
+    diar = list(note.diarisation or [])
+    indices = []
+    for part in body.get('indices') or []:
+        try:
+            indices.append(int(part))
+        except (TypeError, ValueError):
+            pass
+    if not indices:
+        try:
+            indices = [int(body.get('index', -1))]
+        except (TypeError, ValueError):
+            indices = [-1]
+    indices = [i for i in indices if 0 <= i < len(diar)]
+    if not indices:
+        return JsonResponse({'ok': False, 'error': 'Locuteur introuvable.'}, status=400)
+
+    item = diar[indices[0]]
+    pid = item.get('personne_id')
+    if not pid:
+        return JsonResponse(
+            {'ok': False, 'error': 'Associez d’abord une personne / un compte à ce locuteur.'},
+            status=400,
+        )
+    personne = get_object_or_404(Personne, pk=pid, author=request.user)
+    if not personne.compte_id:
+        return JsonResponse(
+            {'ok': False, 'error': 'Cette personne n’a pas de compte EspritHub lié.'},
+            status=400,
+        )
+    parts = [(diar[i].get('text') or '').strip() for i in indices]
+    excerpt = '\n'.join(p for p in parts if p)
+    if len(excerpt) > 280:
+        excerpt = excerpt[:277] + '…'
+    who = request.user.get_full_name() or request.user.username
+    msg = f'{who} vous a tagué dans « {entry.title} » : {excerpt or "(passage vocal)"}'
+    NotificationService.envoyer(personne.compte, Notification.Type.VOCALE, msg)
+    return JsonResponse({'ok': True, 'sent_to': personne.compte.get_username()})
+
+
+@member_required
+def personne_media(request, pk):
+    personne = get_object_or_404(Personne, pk=pk, author=request.user)
+    if not personne.photo:
+        raise Http404
+    from .safe_storage import sniff_content_type
+
+    handle = personne.photo.open('rb')
+    header = handle.read(32)
+    handle.seek(0)
+    return FileResponse(
+        handle,
+        as_attachment=False,
+        content_type=sniff_content_type(personne.photo.name, header),
+    )
+
+
 def _illu_payload(illu: ImageGeneree, request=None):
     url = ''
     if illu.image and illu.statut == ImageGeneree.Statut.TERMINEE:
@@ -932,24 +1241,20 @@ def illustrations_gallery(request):
     )
 
 
-def _illu_content_type(illu: ImageGeneree) -> str:
-    name = (getattr(illu.image, 'name', '') or '').lower()
-    if name.endswith('.webp'):
-        return 'image/webp'
-    if name.endswith('.jpg') or name.endswith('.jpeg'):
-        return 'image/jpeg'
-    return 'image/png'
-
-
 @member_required
 def illustration_media(request, pk):
     illu = get_object_or_404(ImageGeneree, pk=pk, entree__author=request.user)
     if not illu.image:
         raise Http404
+    from .safe_storage import sniff_content_type
+
     try:
-        return FileResponse(illu.image.open('rb'), content_type=_illu_content_type(illu))
+        handle = illu.image.open('rb')
     except FileNotFoundError as exc:
         raise Http404 from exc
+    header = handle.read(32)
+    handle.seek(0)
+    return FileResponse(handle, content_type=sniff_content_type(illu.image.name, header))
 
 
 @member_required
@@ -1346,14 +1651,14 @@ def personne_list(request):
     return render(
         request,
         'front/personne_list.html',
-        {'personnes': personnes, 'form': PersonneForm()},
+        {'personnes': personnes, 'form': PersonneForm(user=request.user)},
     )
 
 
 @member_required
 @require_POST
 def personne_create(request):
-    form = PersonneForm(request.POST)
+    form = PersonneForm(request.POST, request.FILES, user=request.user)
     if form.is_valid():
         obj = form.save(commit=False)
         obj.author = request.user
@@ -1370,13 +1675,13 @@ def personne_detail(request, pk):
     visages = personne.visages.select_related('photo').order_by('-created_at')
     photos = Photo.objects.filter(author=request.user, visages__personne=personne).distinct()
     if request.method == 'POST':
-        form = PersonneForm(request.POST, instance=personne)
+        form = PersonneForm(request.POST, request.FILES, instance=personne, user=request.user)
         if form.is_valid():
             form.save()
             messages.success(request, 'Personne mise à jour.')
             return redirect(personne)
     else:
-        form = PersonneForm(instance=personne)
+        form = PersonneForm(instance=personne, user=request.user)
     return render(
         request,
         'front/personne_detail.html',

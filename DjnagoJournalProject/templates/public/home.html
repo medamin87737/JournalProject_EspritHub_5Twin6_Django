@@ -3,10 +3,7 @@
 {% block content %}
 <section class="hero" aria-labelledby="hero-title">
   <div class="hero-media">
-    <video class="hero-video" autoplay muted loop playsinline preload="metadata" poster="{{ STOCK.writing }}" aria-hidden="true">
-      <source src="{{ STOCK.hero_video }}" type="video/mp4" media="(min-width: 700px)">
-      <source src="{{ STOCK.hero_video_small }}" type="video/mp4">
-    </video>
+    <div class="hero-video hero-atm" aria-hidden="true"></div>
   </div>
   <div class="container hero-inner">
     <div class="hero-copy">
@@ -42,7 +39,7 @@
     </header>
     <div class="bento">
       <article class="bento-card bento-photo bento-wide">
-        <img src="{{ STOCK.writing }}" alt="Une main écrit dans un carnet ouvert sur un bureau" loading="lazy">
+        <div class="bento-atm bento-atm-a" aria-hidden="true"></div>
         <div class="bento-overlay">
           <span class="feature-icon feature-icon-light"><i data-lucide="pen-line" aria-hidden="true"></i></span>
           <h3>Écrire librement</h3>
@@ -60,7 +57,7 @@
         <p>Associez une humeur à chaque entrée, de « Rayonnant » à « Difficile », pour suivre votre météo intérieure.</p>
       </article>
       <article class="bento-card bento-photo">
-        <img src="{{ STOCK.picnic }}" alt="Un pique-nique partagé en plein air" loading="lazy">
+        <div class="bento-atm bento-atm-b" aria-hidden="true"></div>
         <div class="bento-overlay">
           <span class="feature-icon feature-icon-light"><i data-lucide="image" aria-hidden="true"></i></span>
           <h3>Souvenirs en images</h3>
@@ -121,9 +118,7 @@
 <section class="section" id="confidentialite" aria-labelledby="privacy-title">
   <div class="container privacy">
     <div class="privacy-media">
-      <video autoplay muted loop playsinline preload="none" poster="{{ STOCK.journal_desk }}" aria-hidden="true">
-        <source src="{{ STOCK.living_video }}" type="video/mp4">
-      </video>
+      <div class="bento-atm bento-atm-c privacy-atm" aria-hidden="true"></div>
     </div>
     <div class="privacy-copy">
       <span class="eyebrow">Confidentialité</span>

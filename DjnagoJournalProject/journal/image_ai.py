@@ -75,24 +75,9 @@ def suggest_style(mood: str = '', title: str = '', content: str = '') -> dict:
         ImageGeneree.Style.ILLUSTRATION: 'Ton calme / narratif → illustration éditoriale.',
     }.get(suggested, 'Style illustration par défaut.')
 
-    if journal_ai.llm_configured() and (title or content or mood):
-        try:
-            data = journal_ai._generate_json(
-                f"""Tu choisis UN style d'illustration pour un journal intime.
-Styles autorisés EXACTEMENT : aquarelle, realiste, illustration
-Contexte :
-- humeur : {mood or '(vide)'}
-- titre : {title or '(vide)'}
-- texte : {(content or '')[:600] or '(vide)'}
-Réponds UNIQUEMENT en JSON : {{"style": "aquarelle|realiste|illustration", "raison": "phrase courte FR"}}""",
-                temperature=0.3,
-            )
-            style = (data.get('style') or '').strip().lower()
-            if style in dict(ImageGeneree.Style.choices):
-                suggested = style
-                raison = (data.get('raison') or raison).strip()
-        except AIUnavailable:
-            pass
+    # LLM volontairement désactivé ici (trop lent à l’affichage d’une page).
+    # Le bouton « Style selon humeur » côté client peut toujours appeler l’API dédiée.
+    _ = (title, content, journal_ai)
 
     return {
         'style': suggested,

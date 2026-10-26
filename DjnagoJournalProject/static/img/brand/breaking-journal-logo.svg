@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 210" role="img" aria-label="Breaking Journal">
+  <!-- corner bursts -->
+  <g>
+    <path d="M46 58 L22 22 L52 50 Z" fill="#1a2a6c"/>
+    <path d="M40 62 L8 42 L44 56 Z" fill="#8B0A1A"/>
+    <path d="M54 52 L48 8 L66 46 Z" fill="#8B0A1A"/>
+    <path d="M314 58 L338 22 L308 50 Z" fill="#1a2a6c"/>
+    <path d="M320 62 L352 42 L316 56 Z" fill="#8B0A1A"/>
+    <path d="M306 52 L312 8 L294 46 Z" fill="#8B0A1A"/>
+  </g>
+  <!-- red JOURNAL plate (speech / ribbon) -->
+  <path d="M24 86 L336 68 L348 158 L180 198 L12 158 Z" fill="#6e0814"/>
+  <path d="M28 82 L332 64 L342 152 L180 190 L18 152 Z" fill="#8B0A1A"/>
+  <!-- blue BREAKING plate -->
+  <path d="M52 48 L304 34 L314 98 L62 112 Z" fill="#121c4a"/>
+  <path d="M56 44 L300 30 L308 92 L64 106 Z" fill="#1a2a6c"/>
+  <text x="180" y="80" text-anchor="middle" font-family="Arial Black, Impact, Arial, sans-serif" font-size="32" font-weight="900" fill="#0c0c0c" letter-spacing="2">BREAKING</text>
+  <text x="180" y="152" text-anchor="middle" font-family="Arial Black, Impact, Arial, sans-serif" font-size="48" font-weight="900" fill="#0c0c0c" letter-spacing="1.5">JOURNAL</text>
+</svg>

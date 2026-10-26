@@ -1,5 +1,5 @@
 {% extends "front/base.html" %}
-{% load ui %}
+{% load static ui %}
 {% block title %}Tableau de bord{% endblock %}
 {% block content %}
 <header class="page-head">
@@ -48,7 +48,10 @@
       <div class="compose-foot">
         <div class="mood-quick" role="group" aria-label="Commencer avec une humeur">
           {% for value, label in moods %}
-          <a class="mood-quick-item mood-{{ value }}" href="{% url 'journal:entry_create' %}?humeur={{ value }}" title="{{ label }}"><span class="sr-only">Commencer une entrée avec l’humeur </span>{{ label }}</a>
+          <a class="mood-quick-item mood-{{ value }}" href="{% url 'journal:entry_create' %}?humeur={{ value }}" title="{{ label }}">
+            <img class="mood-emoji" src="{% static 'img/emojis/' %}{{ value }}.svg" alt="" width="18" height="18" decoding="async">
+            <span class="sr-only">Commencer une entrée avec l’humeur </span>{{ label }}
+          </a>
           {% endfor %}
         </div>
         <div class="compose-actions">
@@ -100,7 +103,7 @@
     {% with memory=on_this_day|default:latest_photo %}
     {% if memory %}
     <a class="memory-card" href="{{ memory.get_absolute_url }}">
-      {% if memory.photo %}<img src="{% url 'journal:entry_media' memory.pk 'photo' %}" alt="" loading="lazy">{% else %}<img src="{{ STOCK.little_joys }}" alt="" loading="lazy">{% endif %}
+      {% if memory.photo %}<img src="{% url 'journal:entry_media' memory.pk 'photo' %}" alt="" loading="lazy" decoding="async">{% else %}<div class="memory-atm" aria-hidden="true"></div>{% endif %}
       <div class="memory-card-copy">
         <span class="eyebrow eyebrow-pink"><i data-lucide="clock-3" aria-hidden="true"></i>{% if on_this_day %}Ce jour-là, en {{ memory.entry_date|date:"Y" }}{% else %}Dernier souvenir en image{% endif %}</span>
         <h3>{{ memory.title }}</h3>

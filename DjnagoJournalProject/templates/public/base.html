@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block styles %}<link rel="stylesheet" href="{% static 'css/public.css' %}">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'css/public.css' %}?v=3">{% endblock %}
 {% block body_class %}public{% endblock %}
 {% block body %}
 <header class="site-header">
@@ -59,7 +59,7 @@
   </div>
   <div class="container site-footer-bottom">
     <p>© {% now "Y" %} EspritHub · Projet Django</p>
-    <p>Photos : <a href="https://unsplash.com" rel="noopener" target="_blank">Unsplash</a> · Vidéos : <a href="https://mixkit.co" rel="noopener" target="_blank">Mixkit</a></p>
+    <p>Interface légère · médias locaux</p>
   </div>
 </footer>
 {% endblock %}
