@@ -437,6 +437,7 @@ class Personne(models.Model):
         related_name='profils_personne',
         verbose_name='compte lié',
     )
+    encoding_ref = models.JSONField('encodage de référence', default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -562,6 +563,7 @@ class VisageDetecte(models.Model):
     largeur = models.FloatField('largeur %', default=30.0)
     hauteur = models.FloatField('hauteur %', default=40.0)
     confiance = models.FloatField('confiance', default=0.0)
+    encoding = models.JSONField('encodage visage', default=list, blank=True)
     est_manuel = models.BooleanField('ajout manuel', default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

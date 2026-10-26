@@ -1635,6 +1635,7 @@ def photo_hub(request):
             'albums': albums[:8],
             'synced': synced,
             'upload_form': PhotoUploadForm(request.user),
+            'opencv_ready': photo_service.opencv_available(),
         },
     )
 
@@ -1642,6 +1643,27 @@ def photo_hub(request):
 @member_required
 @require_POST
 def photo_upload(request):
+    import base64, uuid
+    from django.core.files.base import ContentFile
+
+    # Cas caméra : image envoyée en base64
+    b64 = request.POST.get('image_base64', '').strip()
+    if b64:
+        try:
+            header, data = b64.split(',', 1)
+            image_data = base64.b64decode(data)
+            filename = f'{uuid.uuid4().hex}.jpg'
+            photo = Photo(author=request.user, source='camera',
+                          titre=filename,
+                          statut_detection=Photo.StatutDetection.EN_ATTENTE)
+            photo.image.save(filename, ContentFile(image_data), save=True)
+            messages.success(request, 'Photo capturée et ajoutée.')
+            return redirect(photo)
+        except Exception as exc:
+            messages.error(request, f'Erreur capture caméra : {exc}')
+            return redirect('journal:photo_hub')
+
+    # Cas upload fichier classique
     form = PhotoUploadForm(request.user, request.POST, request.FILES)
     if form.is_valid():
         photo = form.save(commit=False)
@@ -1675,6 +1697,7 @@ def photo_detail(request, pk):
             'visage_form': visage_form,
             'personnes': personnes,
             'visages': photo.visages.select_related('personne'),
+            'opencv_ready': photo_service.opencv_available(),
         },
     )
 
@@ -1708,12 +1731,43 @@ def photo_update_meta(request, pk):
 @require_POST
 def photo_detect(request, pk):
     photo = get_object_or_404(Photo, pk=pk, author=request.user)
-    try:
-        photo_service.detect_faces(photo, notify=True)
-        messages.info(request, 'Détection locale terminée (sans IA — 0 visage auto).')
-    except Exception as exc:
-        messages.error(request, f'Détection impossible : {exc}')
+    if not photo.has_file:
+        messages.error(request, 'Aucun fichier image — impossible de lancer la détection.')
+        return redirect(photo)
+    photo_service.detect_faces(photo, notify=True)
+    if photo_service.opencv_available():
+        messages.info(request, 'Détection OpenCV lancée en arrière-plan. La page se rafraîchira automatiquement.')
+    else:
+        messages.warning(request, 'OpenCV non disponible. Ajoutez les visages manuellement.')
     return redirect(photo)
+
+
+@member_required
+def photo_detect_status(request, pk):
+    """Endpoint JSON : retourne le statut de détection pour polling AJAX."""
+    photo = get_object_or_404(Photo, pk=pk, author=request.user)
+    visages = list(
+        photo.visages.select_related('personne').values(
+            'pk', 'x', 'y', 'largeur', 'hauteur', 'confiance', 'est_manuel',
+            'personne__nom',
+        )
+    )
+    return JsonResponse({
+        'statut': photo.statut_detection,
+        'nb_visages': len(visages),
+        'visages': [
+            {
+                'pk': str(v['pk']),
+                'x': v['x'],
+                'y': v['y'],
+                'largeur': v['largeur'],
+                'hauteur': v['hauteur'],
+                'est_manuel': v['est_manuel'],
+                'personne': v['personne__nom'] or '',
+            }
+            for v in visages
+        ],
+    })
 
 
 @member_required

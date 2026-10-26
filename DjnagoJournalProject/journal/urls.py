@@ -22,6 +22,7 @@ urlpatterns = [
     path('photos/<oid:pk>/media/', views.photo_media, name='photo_media'),
     path('photos/<oid:pk>/meta/', views.photo_update_meta, name='photo_update_meta'),
     path('photos/<oid:pk>/detecter/', views.photo_detect, name='photo_detect'),
+    path('photos/<oid:pk>/statut-detection/', views.photo_detect_status, name='photo_detect_status'),
     path('photos/<oid:pk>/visage/', views.photo_add_face, name='photo_add_face'),
     path('photos/<oid:pk>/supprimer/', views.photo_delete, name='photo_delete'),
     path('visages/<oid:pk>/assigner/', views.visage_assign, name='visage_assign'),
