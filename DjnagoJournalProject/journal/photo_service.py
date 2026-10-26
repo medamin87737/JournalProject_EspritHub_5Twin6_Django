@@ -16,10 +16,21 @@ import os
 import threading
 from pathlib import Path
 
-import numpy as np
-
 from .models import Album, Personne, Photo, VisageDetecte
 from .services import NotificationService
+
+try:
+    import numpy as np
+except Exception:  # Module 5 optionnel — runserver OK sans numpy (ou install cassée)
+    np = None  # type: ignore[assignment]
+
+
+def _require_numpy():
+    if np is None:
+        raise RuntimeError(
+            "Module 5 nécessite numpy. Installez: pip install numpy opencv-python-headless onnxruntime"
+        )
+    return np
 
 # ── Chemins modèles ──────────────────────────────────────────────────────────
 _BASE              = Path(__file__).parent.parent
@@ -84,7 +95,7 @@ def opencv_available() -> bool:
 
 
 def recognition_available() -> bool:
-    return _get_recognizer() is not None
+    return np is not None and _get_recognizer() is not None
 
 
 # ── Sync entrées → photos ────────────────────────────────────────────────────
@@ -141,6 +152,7 @@ def _preprocess_face(img_bgr, box: dict) -> 'np.ndarray | None':
     Découpe et normalise le patch visage pour ArcFace :
     112×112 RGB, float32, normalisé [-1, 1], shape (1, 3, 112, 112).
     """
+    np = _require_numpy()
     import cv2  # noqa
     h_img, w_img = img_bgr.shape[:2]
     x  = int(box['x']       * w_img / 100)
@@ -171,6 +183,7 @@ def _preprocess_face(img_bgr, box: dict) -> 'np.ndarray | None':
 
 def _embed_face(img_bgr, box: dict) -> list[float] | None:
     """Retourne l'embedding ArcFace 512-dim normalisé L2."""
+    np = _require_numpy()
     rec = _get_recognizer()
     if rec is None:
         return None
@@ -192,6 +205,7 @@ def _embed_face(img_bgr, box: dict) -> list[float] | None:
 
 
 def _cosine_sim(a: list[float], b: list[float]) -> float:
+    np = _require_numpy()
     if len(a) != len(b):
         return 0.0
     va = np.array(a, dtype=np.float32)
@@ -242,6 +256,7 @@ def _next_inconnu_name(user) -> str:
 
 def _update_encoding_ref(personne: Personne, new_emb: list[float]) -> None:
     """Moyenne glissante de l'embedding de référence (reste normalisé)."""
+    np = _require_numpy()
     if personne.encoding_ref:
         old = np.array(personne.encoding_ref, dtype=np.float32)
         new = np.array(new_emb, dtype=np.float32)
