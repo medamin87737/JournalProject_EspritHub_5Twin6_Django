@@ -787,6 +787,48 @@ def ai_refresh_prompt(request):
 
 @member_required
 @require_POST
+def ai_suggest_title(request):
+    """Axe 3 : Suggère un titre court via IA ou extraction locale."""
+    body = _json_body(request)
+    content = body.get('content') or request.POST.get('content') or ''
+    title = journal_ai.suggerer_titre(content=content)
+    return JsonResponse({'ok': True, 'title': title})
+
+
+@member_required
+@require_POST
+def ai_extract_intentions(request):
+    """Axe 3 : Extrait les intentions / objectifs détectés dans une entrée."""
+    body = _json_body(request)
+    content = body.get('content') or request.POST.get('content') or ''
+    intentions = journal_ai.extraire_intentions(content=content)
+    return JsonResponse({'ok': True, 'intentions': intentions})
+
+
+@member_required
+@require_POST
+def reminder_create_from_intention(request):
+    """Axe 3 : Crée automatiquement un rappel concret à partir d'une intention."""
+    body = _json_body(request)
+    title = (body.get('title') or request.POST.get('title') or '').strip()
+    note = (body.get('note') or request.POST.get('note') or '').strip()
+    if not title:
+        return JsonResponse({'ok': False, 'error': 'Titre requis.'}, status=400)
+    
+    # Échéance par défaut : demain matin 09:00
+    demain = timezone.localdate() + timedelta(days=1)
+    remind_at = timezone.make_aware(timezone.datetime.combine(demain, timezone.datetime.min.time().replace(hour=9)))
+    reminder = Reminder.objects.create(
+        owner=request.user,
+        title=title,
+        note=note,
+        remind_at=remind_at,
+    )
+    return JsonResponse({'ok': True, 'reminder_id': str(reminder.pk), 'title': reminder.title})
+
+
+@member_required
+@require_POST
 def ai_transcribe_audio(request):
     """
     Transcription immédiate d’un fichier audio (formulaire) → remplit le champ Contenu.

@@ -77,16 +77,21 @@
       data-url-aide="{% url 'journal:ai_aide' %}"
       data-url-tags="{% url 'journal:ai_tags' %}"
       data-url-mood="{% url 'journal:ai_mood' %}"
+      data-url-title="{% url 'journal:ai_suggest_title' %}"
+      data-url-intentions="{% url 'journal:ai_extract_intentions' %}"
+      data-url-reminder="{% url 'journal:reminder_from_intention' %}"
       {% if not ai_ready %}data-ai-off{% endif %}
       aria-labelledby="ai-assist-title">
       <div class="ai-assist-head">
         <span class="ai-assist-icon"><i data-lucide="sparkles" aria-hidden="true"></i></span>
         <div>
-          <h2 id="ai-assist-title" class="card-title">Aide Gemini</h2>
-          <p class="muted small">{% if ai_ready %}Suggestions réelles à partir de votre texte — vous validez avant d’appliquer.{% else %}Ajoutez <code>GROQ_API_KEY</code> (<a href="https://console.groq.com/keys" target="_blank" rel="noopener">100% gratuit, sans CB</a>) pour activer l’IA.{% endif %}</p>
+          <h2 id="ai-assist-title" class="card-title">Assistance IA &amp; Intentions</h2>
+          <p class="muted small">{% if ai_ready %}Titre auto, tags, humeur et détection d’objectifs avec création de rappels.{% else %}Ajoutez <code>GROQ_API_KEY</code> (<a href="https://console.groq.com/keys" target="_blank" rel="noopener">gratuit</a>) pour l’IA. Le titre / les intentions locaux restent disponibles.{% endif %}</p>
         </div>
       </div>
       <div class="ai-assist-actions">
+        <button type="button" class="btn btn-primary btn-sm" data-ai-action="title"><i data-lucide="heading" aria-hidden="true"></i>Suggérer un titre</button>
+        <button type="button" class="btn btn-soft btn-sm" data-ai-action="intentions"><i data-lucide="calendar-check" aria-hidden="true"></i>Repérer mes objectifs</button>
         <button type="button" class="btn btn-soft btn-sm" data-ai-action="aide" {% if not ai_ready %}disabled{% endif %}><i data-lucide="lightbulb" aria-hidden="true"></i>3 pistes d’écriture</button>
         <button type="button" class="btn btn-soft btn-sm" data-ai-action="tags" {% if not ai_ready %}disabled{% endif %}><i data-lucide="tags" aria-hidden="true"></i>Suggérer des tags</button>
         <button type="button" class="btn btn-soft btn-sm" data-ai-action="mood" {% if not ai_ready %}disabled{% endif %}><i data-lucide="heart-pulse" aria-hidden="true"></i>Détecter l’humeur</button>

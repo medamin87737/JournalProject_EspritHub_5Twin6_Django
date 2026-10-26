@@ -5,7 +5,7 @@
   <div>
     <span class="eyebrow">Module 3</span>
     <h1>Résumés & Analyses</h1>
-    <p class="muted">Récits de période, analyse d’émotions, tendances glissantes (pandas) & corrélations.</p>
+    <p class="muted">Récits de période, analyse d’émotions, tendances glissantes & corrélations.</p>
   </div>
 </header>
 
@@ -98,7 +98,7 @@
 <section class="card card-pad" aria-labelledby="mood-trend-title" style="margin-top: 1rem;">
   <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
     <h2 id="mood-trend-title" class="card-title" style="margin: 0;">
-      <i data-lucide="trending-up" aria-hidden="true"></i> Tendance d’humeur (Moyenne glissante 7j / 30j avec Pandas)
+      <i data-lucide="trending-up" aria-hidden="true"></i> Tendance d’humeur (moyenne glissante 7j / 30j)
     </h2>
     <span class="badge {% if trends.direction == 'up' %}badge-success{% elif trends.direction == 'down' %}badge-danger{% else %}badge-neutral{% endif %}" style="font-size: 0.85rem; padding: 6px 12px;">
       <i data-lucide="{% if trends.direction == 'up' %}trending-up{% elif trends.direction == 'down' %}trending-down{% else %}minus{% endif %}" style="width:14px; height:14px; vertical-align:middle; margin-right:4px;"></i>

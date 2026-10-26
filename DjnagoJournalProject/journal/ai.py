@@ -362,3 +362,80 @@ Génère une réponse UNIQUEMENT en JSON valide suivant ce format strict :
 
     return {}
 
+
+def suggerer_titre(*, content=''):
+    """Axe 3 — Suggère un titre court et percutant à partir du contenu rédigé."""
+    text = (content or '').strip()
+    if not text:
+        return 'Nouvelle journée'
+    if llm_configured():
+        try:
+            data = _generate_json(
+                f"""Trouve un titre court, évocateur et percutant (4 à 7 mots maximum) pour cette entrée de journal intime.
+Texte : {text[:1500]}
+Réponds UNIQUEMENT en JSON : {{"titre": "..."}}
+Pas de guillemets autour du titre dans le JSON, titre en français.""",
+                temperature=0.6,
+            )
+            titre = (data.get('titre') or '').strip().strip('"').strip("'")
+            if titre:
+                return titre
+        except Exception:
+            pass
+    # Fallback local sans IA
+    first_line = text.split('\n')[0].strip()
+    words = first_line.split()
+    if len(words) <= 7 and len(first_line) > 3:
+        return first_line.capitalize()
+    return ' '.join(words[:6]).capitalize() + '…'
+
+def extraire_intentions(*, content=''):
+    """
+    Axe 3 — Suivi d'objectifs et intentions :
+    Extrait les engagements d'action ("je dois...", "je veux...", "il faut...")
+    pour les transformer en rappels ou tâches concrètes.
+    """
+    text = (content or '').strip()
+    if not text:
+        return []
+
+    if llm_configured():
+        try:
+            data = _generate_json(
+                f"""Analyse ce texte de journal personnel et repère les intentions, engagements ou objectifs concrets mentionnés (ex: "je dois appeler X", "demain je veux faire Y", "il faut que j'organise Z").
+Texte : {text[:2000]}
+Réponds UNIQUEMENT en JSON au format :
+{{"objectifs": [
+    {{"title": "Action concise à faire", "note": "Contexte court ou citation"}}
+]}}
+Si aucun objectif ou tâche n'est mentionné, renvoie {{"objectifs": []}}.""",
+                temperature=0.3,
+            )
+            objs = data.get('objectifs') or []
+            cleaned = []
+            for item in objs:
+                t = str(item.get('title') or '').strip()
+                if t:
+                    cleaned.append({
+                        'title': t[:140],
+                        'note': str(item.get('note') or '')[:300],
+                    })
+            if cleaned:
+                return cleaned
+        except Exception:
+            pass
+
+    # Fallback par règles Regex (sans clé IA)
+    pattern = re.compile(
+        r"(?:(?:je\s+dois|je\s+veux|il\s+faut\s+que\s+je|j['’]aimerais|je\s+vais)\s+)([^.,;!?\n]+)",
+        re.IGNORECASE
+    )
+    found = []
+    for match in pattern.finditer(text):
+        action = match.group(1).strip()
+        if len(action) > 5 and action not in [f['title'] for f in found]:
+            found.append({
+                'title': action[:100].capitalize(),
+                'note': f"Repéré dans le journal : « {match.group(0).strip()} »",
+            })
+    return found[:5]

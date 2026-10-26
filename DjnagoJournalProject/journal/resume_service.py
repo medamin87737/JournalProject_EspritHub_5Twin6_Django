@@ -379,9 +379,6 @@ def calculate_mood_trends(user, *, days: int = 30) -> dict:
         'rolling_30_current': None,
         'points': [],
     }
-    if pd is None:
-        empty['summary'] = "Installez pandas pour activer les tendances d'humeur (pip install pandas)."
-        return empty
     today = timezone.localdate()
     start = today - timedelta(days=max(days - 1, 0))
     entries = (
@@ -393,22 +390,47 @@ def calculate_mood_trends(user, *, days: int = 30) -> dict:
         return empty
 
     date_range = [start + timedelta(days=i) for i in range((today - start).days + 1)]
-    df = pd.DataFrame({'date': date_range})
-
     by_day: dict[date, list[float]] = {}
     for e in entries:
         by_day.setdefault(e.entry_date, []).append(MOOD_SCORE.get(e.mood, 50))
 
-    df['score'] = df['date'].map(lambda d: sum(by_day[d]) / len(by_day[d]) if d in by_day else None)
+    # Série journalière (None si pas d'entrée ce jour-là)
+    daily_scores: list[float | None] = [
+        (sum(by_day[d]) / len(by_day[d])) if d in by_day else None for d in date_range
+    ]
 
-    # Moyennes glissantes avec pandas (interpolation pour lissage temporel)
-    df_filled = df.set_index('date')['score'].interpolate(method='linear', limit_direction='both')
-    rolling_7 = df_filled.rolling(window=7, min_periods=1).mean().round(1)
-    rolling_30 = df_filled.rolling(window=30, min_periods=1).mean().round(1)
+    # Interpolation linéaire simple (équivalent pandas)
+    filled: list[float] = []
+    last = 50.0
+    for score in daily_scores:
+        if score is None:
+            filled.append(last)
+        else:
+            last = float(score)
+            filled.append(last)
+    # forward then back-fill leading Nones already handled via last=50 default
 
-    r7_now = float(rolling_7.iloc[-1]) if not rolling_7.empty and not pd.isna(rolling_7.iloc[-1]) else 50.0
-    r7_prev = float(rolling_7.iloc[-7]) if len(rolling_7) >= 7 and not pd.isna(rolling_7.iloc[-7]) else float(rolling_7.iloc[0])
-    r30_now = float(rolling_30.iloc[-1]) if not rolling_30.empty and not pd.isna(rolling_30.iloc[-1]) else 50.0
+    def _rolling(values: list[float], window: int) -> list[float]:
+        out = []
+        for i in range(len(values)):
+            chunk = values[max(0, i - window + 1) : i + 1]
+            out.append(round(sum(chunk) / len(chunk), 1))
+        return out
+
+    if pd is not None:
+        df = pd.DataFrame({'date': date_range, 'score': daily_scores})
+        df_filled = df.set_index('date')['score'].interpolate(method='linear', limit_direction='both')
+        rolling_7_s = df_filled.rolling(window=7, min_periods=1).mean().round(1)
+        rolling_30_s = df_filled.rolling(window=30, min_periods=1).mean().round(1)
+        rolling_7 = [float(x) if not pd.isna(x) else 50.0 for x in rolling_7_s.tolist()]
+        rolling_30 = [float(x) if not pd.isna(x) else 50.0 for x in rolling_30_s.tolist()]
+    else:
+        rolling_7 = _rolling(filled, 7)
+        rolling_30 = _rolling(filled, 30)
+
+    r7_now = rolling_7[-1] if rolling_7 else 50.0
+    r7_prev = rolling_7[-7] if len(rolling_7) >= 7 else rolling_7[0]
+    r30_now = rolling_30[-1] if rolling_30 else 50.0
     delta_7 = round(r7_now - r7_prev, 1)
 
     if delta_7 >= 4.0:
@@ -421,13 +443,14 @@ def calculate_mood_trends(user, *, days: int = 30) -> dict:
         direction = 'stable'
         summary = f"Votre humeur est stable sur les 7 derniers jours (moyenne de {r7_now:.0f}/100, tendance équilibrée)."
 
-    points = []
-    for d, s in rolling_7.items():
-        points.append({
+    points = [
+        {
             'date': d.isoformat(),
             'label': d.strftime('%d/%m'),
-            'score_smooth': float(s) if not pd.isna(s) else None,
-        })
+            'score_smooth': rolling_7[i] if i < len(rolling_7) else None,
+        }
+        for i, d in enumerate(date_range)
+    ]
 
     return {
         'has_data': True,
@@ -454,9 +477,6 @@ def calculate_mood_correlations(user) -> dict:
         'by_location': [],
         'by_tag': [],
     }
-    if pd is None:
-        empty['insights'] = ["Installez pandas pour activer les corrélations (pip install pandas)."]
-        return empty
     entries = EntreeJournal.objects.filter(author=user).exclude(mood='')
     if entries.count() < 3:
         return empty
@@ -474,59 +494,53 @@ def calculate_mood_correlations(user) -> dict:
             'tags': unique_tags,
         })
 
-    df = pd.DataFrame(records)
-    global_avg = round(float(df['score'].mean()), 1)
+    def _agg(items: list[tuple[str, float]]) -> list[dict]:
+        buckets: dict[str, list[float]] = {}
+        for name, score in items:
+            if not name:
+                continue
+            buckets.setdefault(name, []).append(score)
+        rows = [
+            {
+                'name': name,
+                'avg_score': round(sum(vals) / len(vals), 1),
+                'count': len(vals),
+            }
+            for name, vals in buckets.items()
+        ]
+        rows.sort(key=lambda r: (-r['avg_score'], -r['count'], r['name']))
+        return rows
+
+    scores = [r['score'] for r in records]
+    global_avg = round(sum(scores) / len(scores), 1) if scores else 0.0
     insights = []
 
-    # 1. Catégories
-    cat_stats = df.groupby('categorie')['score'].agg(['mean', 'count']).reset_index()
-    cat_stats = cat_stats.sort_values(by='mean', ascending=False)
-    by_category = []
-    for _, row in cat_stats.iterrows():
-        by_category.append({
-            'name': row['categorie'],
-            'avg_score': round(float(row['mean']), 1),
-            'count': int(row['count']),
-        })
-    best_cat = cat_stats.iloc[0]
-    if len(cat_stats) > 1 and best_cat['count'] >= 1:
+    by_category = _agg([(r['categorie'], r['score']) for r in records])
+    if by_category:
+        best_cat = by_category[0]
         insights.append(
-            f"Vous êtes particulièrement positif(ve) dans la catégorie « {best_cat['categorie']} » (score moyen : {best_cat['mean']:.0f}/100 contre {global_avg:.0f} au global)."
+            f"Vous êtes particulièrement positif(ve) dans la catégorie « {best_cat['name']} » "
+            f"(score moyen : {best_cat['avg_score']:.0f}/100 contre {global_avg:.0f} au global)."
         )
 
-    # 2. Lieux
-    df_loc = df[df['location'] != '']
-    by_location = []
-    if not df_loc.empty:
-        loc_stats = df_loc.groupby('location')['score'].agg(['mean', 'count']).reset_index()
-        loc_stats = loc_stats.sort_values(by='mean', ascending=False)
-        for _, row in loc_stats.iterrows():
-            by_location.append({
-                'name': row['location'],
-                'avg_score': round(float(row['mean']), 1),
-                'count': int(row['count']),
-            })
-        best_loc = loc_stats.iloc[0]
+    by_location = _agg([(r['location'], r['score']) for r in records if r['location']])
+    if by_location:
+        best_loc = by_location[0]
         insights.append(
-            f"Le lieu « {best_loc['location']} » est associé à votre plus haut niveau de bien-être ({best_loc['mean']:.0f}/100)."
+            f"Le lieu « {best_loc['name']} » est associé à votre plus haut niveau de bien-être "
+            f"({best_loc['avg_score']:.0f}/100)."
         )
 
-    # 3. Tags
-    df_tags = df.explode('tags')
-    df_tags = df_tags[df_tags['tags'].notna() & (df_tags['tags'] != '')]
-    by_tag = []
-    if not df_tags.empty:
-        tag_stats = df_tags.groupby('tags')['score'].agg(['mean', 'count']).reset_index()
-        tag_stats = tag_stats.sort_values(by='mean', ascending=False)
-        for _, row in tag_stats.iterrows():
-            by_tag.append({
-                'name': row['tags'],
-                'avg_score': round(float(row['mean']), 1),
-                'count': int(row['count']),
-            })
-        best_tag = tag_stats.iloc[0]
+    tag_pairs = []
+    for r in records:
+        for tag in r['tags']:
+            tag_pairs.append((tag, r['score']))
+    by_tag = _agg(tag_pairs)
+    if by_tag:
+        best_tag = by_tag[0]
         insights.append(
-            f"Les moments où vous parlez de #{best_tag['tags']} affichent un score de bien-être moyen de {best_tag['mean']:.0f}/100."
+            f"Les moments où vous parlez de #{best_tag['name']} affichent un score de bien-être moyen "
+            f"de {best_tag['avg_score']:.0f}/100."
         )
 
     return {

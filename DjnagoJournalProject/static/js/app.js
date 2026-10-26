@@ -726,7 +726,8 @@
 
   function initAiForm() {
     const root = $("[data-ai-form]");
-    if (!root || root.hasAttribute("data-ai-off")) return;
+    if (!root) return;
+    // title + intentions marchent aussi sans clé (fallback local)
     const status = $("[data-ai-status]", root);
     const results = $("[data-ai-results]", root);
     const tagsInput = document.querySelector("#id_tags_input");
@@ -740,11 +741,15 @@
           ? root.dataset.urlAide
           : action === "tags"
             ? root.dataset.urlTags
-            : root.dataset.urlMood;
+            : action === "mood"
+              ? root.dataset.urlMood
+              : action === "title"
+                ? root.dataset.urlTitle
+                : root.dataset.urlIntentions;
       if (!url) return;
 
       button.disabled = true;
-      setAiStatus(status, "Gemini réfléchit…");
+      setAiStatus(status, action === "title" || action === "intentions" ? "Analyse en cours…" : "Gemini réfléchit…");
       results.hidden = true;
       results.innerHTML = "";
 
@@ -802,6 +807,46 @@
               ? `Humeur proposée : ${data.humeur}. ${data.raison}`
               : `Humeur proposée : ${data.humeur}.`
           );
+        } else if (action === "title" && data.title) {
+          const titleInput = document.querySelector("#id_title");
+          if (titleInput) {
+            titleInput.value = data.title;
+            titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+          setAiStatus(status, `Titre suggéré : « ${data.title} ».`);
+        } else if (action === "intentions") {
+          const intentions = data.intentions || [];
+          if (!intentions.length) {
+            setAiStatus(status, "Aucune intention détectée dans ce texte.", true);
+          } else {
+            setAiStatus(status, "Cliquez une intention pour créer un rappel demain 9h00.");
+            intentions.forEach((item) => {
+              const title = typeof item === "string" ? item : (item.title || item.text || "");
+              const note = typeof item === "string" ? "" : (item.note || "");
+              if (!title) return;
+              const li = document.createElement("li");
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "ai-suggest";
+              btn.textContent = title;
+              btn.addEventListener("click", async () => {
+                const reminderUrl = root.dataset.urlReminder;
+                if (!reminderUrl) return;
+                btn.disabled = true;
+                try {
+                  const created = await postJson(reminderUrl, { title, note });
+                  setAiStatus(status, `Rappel créé : « ${created.title || title} » (demain 9h00).`);
+                  btn.textContent = `✓ ${title}`;
+                } catch (err) {
+                  setAiStatus(status, err.message || "Création du rappel impossible.", true);
+                  btn.disabled = false;
+                }
+              });
+              li.appendChild(btn);
+              results.appendChild(li);
+            });
+            results.hidden = false;
+          }
         }
         refreshIcons();
       } catch (error) {
