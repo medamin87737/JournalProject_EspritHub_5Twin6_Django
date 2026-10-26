@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import json
-import urllib.error
-import urllib.parse
-import urllib.request
+import requests
 
 USER_AGENT = 'EspritHubJournal/1.0 (educational; https://github.com/medamin87737)'
 DEFAULT_PLACE = {
@@ -13,33 +10,69 @@ DEFAULT_PLACE = {
     'lat': 36.8686,
     'lon': 10.3417,
     'country': 'Tunisie',
+    'label': 'Sidi Bou Saïd, Tunisie',
 }
+
+_LAST_ERROR = ''
+
+
+def last_error() -> str:
+    return _LAST_ERROR or ''
+
+
+def _set_error(msg: str) -> None:
+    global _LAST_ERROR
+    _LAST_ERROR = (msg or '').strip()
 
 
 def _get_json(url: str, timeout: int = 14) -> dict | list:
-    req = urllib.request.Request(
-        url,
-        headers={'User-Agent': USER_AGENT, 'Accept': 'application/json'},
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode('utf-8'))
+    try:
+        response = requests.get(
+            url,
+            headers={'User-Agent': USER_AGENT, 'Accept': 'application/json'},
+            timeout=timeout,
+        )
+    except requests.Timeout as exc:
+        _set_error('Délai dépassé vers Open-Meteo. Vérifiez votre connexion Internet.')
+        raise RuntimeError(_LAST_ERROR) from exc
+    except requests.RequestException as exc:
+        _set_error(
+            'Impossible de joindre Open-Meteo (réseau / firewall). '
+            'Testez : https://api.open-meteo.com/v1/forecast?latitude=36.8&longitude=10.18&current=temperature_2m'
+        )
+        raise RuntimeError(_LAST_ERROR) from exc
+    if response.status_code >= 400:
+        _set_error(f'Open-Meteo a répondu {response.status_code}.')
+        raise RuntimeError(_LAST_ERROR)
+    try:
+        return response.json()
+    except ValueError as exc:
+        _set_error('Réponse Open-Meteo invalide.')
+        raise RuntimeError(_LAST_ERROR) from exc
 
 
 def geocode(query: str) -> dict | None:
-    """Géocodage Open-Meteo (gratuit, sans clé) — https://open-meteo.com/en/docs/geocoding-api"""
+    """Géocodage Open-Meteo (gratuit, sans clé)."""
     q = (query or '').strip()
     if not q:
         return None
-    params = urllib.parse.urlencode({
+    params = {
         'name': q,
         'count': 1,
         'language': 'fr',
         'format': 'json',
-    })
-    url = f'https://geocoding-api.open-meteo.com/v1/search?{params}'
+    }
+    url = 'https://geocoding-api.open-meteo.com/v1/search'
     try:
-        data = _get_json(url)
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError):
+        response = requests.get(
+            url,
+            params=params,
+            headers={'User-Agent': USER_AGENT, 'Accept': 'application/json'},
+            timeout=14,
+        )
+        response.raise_for_status()
+        data = response.json()
+    except Exception:
         return None
     results = (data or {}).get('results') or []
     if not results:
@@ -60,19 +93,38 @@ def geocode(query: str) -> dict | None:
 
 def fetch_weather(lat: float, lon: float) -> dict | None:
     """Prévisions Open-Meteo — https://open-meteo.com/en/docs"""
-    params = urllib.parse.urlencode({
+    params = {
         'latitude': lat,
         'longitude': lon,
         'current': 'temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,is_day',
         'daily': 'weather_code,temperature_2m_max,temperature_2m_min',
         'timezone': 'auto',
         'forecast_days': 3,
-    })
-    url = f'https://api.open-meteo.com/v1/forecast?{params}'
+    }
+    url = 'https://api.open-meteo.com/v1/forecast'
     try:
-        data = _get_json(url)
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError):
+        response = requests.get(
+            url,
+            params=params,
+            headers={'User-Agent': USER_AGENT, 'Accept': 'application/json'},
+            timeout=14,
+        )
+        response.raise_for_status()
+        data = response.json()
+        _set_error('')
+    except requests.Timeout:
+        _set_error('Délai dépassé vers Open-Meteo. Vérifiez votre connexion Internet.')
         return None
+    except requests.RequestException:
+        _set_error(
+            'Open-Meteo inaccessible depuis ce PC (firewall / pas d’Internet). '
+            'Aucune clé API n’est requise.'
+        )
+        return None
+    except ValueError:
+        _set_error('Réponse météo invalide.')
+        return None
+
     current = data.get('current') or {}
     daily = data.get('daily') or {}
     code = int(current.get('weather_code') or 0)
@@ -92,7 +144,9 @@ def fetch_weather(lat: float, lon: float) -> dict | None:
                 'code': daily.get('weather_code', [None])[i] if i < len(daily.get('weather_code', [])) else None,
                 'tmax': daily.get('temperature_2m_max', [None])[i] if i < len(daily.get('temperature_2m_max', [])) else None,
                 'tmin': daily.get('temperature_2m_min', [None])[i] if i < len(daily.get('temperature_2m_min', [])) else None,
-                'label': weather_label(int(daily.get('weather_code', [0])[i] or 0)),
+                'label': weather_label(int((daily.get('weather_code') or [0])[i] or 0))
+                if i < len(daily.get('weather_code') or [])
+                else '—',
             }
             for i in range(min(3, len(daily.get('time', []))))
         ],
