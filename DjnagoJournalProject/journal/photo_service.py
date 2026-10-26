@@ -48,10 +48,21 @@ def _compress_image(data: bytes, max_dim: int = MAX_DIM) -> bytes:
         return data
 
 
+def _require_cv():
+    """Importe OpenCV / numpy, avec un message clair si pip install est incomplet."""
+    try:
+        import cv2
+        import numpy as np
+    except ImportError as exc:
+        raise RuntimeError(
+            "OpenCV n'est pas installé. Relancez : pip install -r requirements.txt"
+        ) from exc
+    return cv2, np
+
+
 def _open_image_cv(file_field):
     """Ouvre un FileField Django en tableau numpy pour OpenCV."""
-    import numpy as np
-    import cv2
+    cv2, np = _require_cv()
 
     try:
         file_field.open('rb')
@@ -73,8 +84,7 @@ def _encode_face_region(img_bgr, x: int, y: int, w: int, h: int) -> list[float]:
     Retourne un vecteur de 128 floats représentant la région du visage.
     Utilise un histogramme HSV 3 canaux × 16 bins normalisé.
     """
-    import cv2
-    import numpy as np
+    cv2, np = _require_cv()
 
     roi = img_bgr[y:y + h, x:x + w]
     if roi.size == 0:
@@ -105,7 +115,7 @@ def _detect_faces_cv(img_bgr) -> list[dict]:
     Lance le Haar Cascade sur l'image.
     Retourne une liste de dicts {x, y, w, h} en pixels absolus.
     """
-    import cv2
+    cv2, _np = _require_cv()
 
     cascade_path = cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
     cascade = cv2.CascadeClassifier(cascade_path)

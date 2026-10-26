@@ -9,3 +9,5 @@ venv/
 EspritHub/
 .idea/
 .vscode/
+.DS_Store
+Thumbs.db
