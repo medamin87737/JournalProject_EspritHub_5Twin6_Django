@@ -154,8 +154,66 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 
-# Journal media is private: files are served only through journal.views.entry_media
-MEDIA_ROOT = BASE_DIR / 'media'
+# Journal media is private: files are served only through journal.views.entry_media.
+# Windows « Accès contrôlé aux dossiers » bloque souvent Desktop/OneDrive (même si
+# un fichier-test à la racine passe). On évite ces emplacements et on vérifie
+# l’écriture dans un sous-dossier type personnes/.
+def _writable_media_root() -> Path:
+    import tempfile
+
+    override = (os.environ.get('DJANGO_MEDIA_ROOT') or '').strip()
+    base_s = str(BASE_DIR).lower()
+    under_protected = any(p in base_s for p in ('\\desktop\\', '/desktop/', '\\onedrive\\', '/onedrive/'))
+
+    candidates = []
+    if override:
+        candidates.append(Path(override))
+    if os.name == 'nt':
+        local = os.environ.get('LOCALAPPDATA') or str(Path.home() / 'AppData' / 'Local')
+        candidates.append(Path(local) / 'EspritHubJournal' / 'media')
+        # Hors Desktop : on peut aussi utiliser media/ du projet
+        if not under_protected:
+            candidates.append(BASE_DIR / 'media')
+    else:
+        candidates.append(BASE_DIR / 'media')
+    candidates.append(Path(tempfile.gettempdir()) / 'EspritHubJournal' / 'media')
+    # Dernier recours même sous Desktop
+    if under_protected:
+        candidates.append(BASE_DIR / 'media')
+
+    seen = set()
+    for path in candidates:
+        key = str(path)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            sub = path / 'personnes'
+            sub.mkdir(parents=True, exist_ok=True)
+            probe = sub / '.write_probe'
+            probe.write_bytes(b'1')
+            probe.unlink(missing_ok=True)
+            return path
+        except OSError:
+            continue
+    fallback = Path(tempfile.gettempdir()) / 'EspritHubJournal' / 'media'
+    fallback.mkdir(parents=True, exist_ok=True)
+    return fallback
+
+
+MEDIA_ROOT = _writable_media_root()
+MEDIA_URL = '/media/'
+# Contourne le blocage Windows (.jpg/.png/.mp3…) via extensions neutres (.pic/.bin)
+STORAGES = {
+    'default': {
+        'BACKEND': 'journal.safe_storage.WindowsSafeStorage',
+        'OPTIONS': {'location': str(MEDIA_ROOT)},
+    },
+    'staticfiles': {
+        'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
+    },
+}
+DEFAULT_FILE_STORAGE = 'journal.safe_storage.WindowsSafeStorage'
 
 AUTHENTICATION_BACKENDS = [
     'accounts.backends.UsernameOrEmailBackend',
@@ -165,8 +223,26 @@ LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'journal:dashboard'
 LOGOUT_REDIRECT_URL = 'home'
 
-EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
-DEFAULT_FROM_EMAIL = 'EspritHub <no-reply@esprithub.local>'
+# E-mail : console par défaut. Pour Gmail, renseignez .env (voir .env.example).
+_email_host_user = (os.environ.get('EMAIL_HOST_USER') or '').strip()
+_email_host_password = (os.environ.get('EMAIL_HOST_PASSWORD') or '').strip()
+if _email_host_user and _email_host_password:
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+    EMAIL_HOST = os.environ.get('EMAIL_HOST', 'smtp.gmail.com')
+    EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+    EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', '1') not in ('0', 'false', 'False')
+    EMAIL_HOST_USER = _email_host_user
+    EMAIL_HOST_PASSWORD = _email_host_password
+    DEFAULT_FROM_EMAIL = os.environ.get(
+        'DEFAULT_FROM_EMAIL',
+        f'EspritHub <{_email_host_user}>',
+    )
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+    DEFAULT_FROM_EMAIL = os.environ.get(
+        'DEFAULT_FROM_EMAIL',
+        'EspritHub <no-reply@esprithub.local>',
+    )
 
 MESSAGE_TAGS = {message_constants.ERROR: 'error'}
 
@@ -177,6 +253,11 @@ GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
 # Groq — LLM texte 100% gratuit (sans carte bancaire), fallback si Gemini en 429
 # https://console.groq.com/keys
 GROQ_API_KEY = os.environ.get('GROQ_API_KEY', '')
+
+# OpenRouter — assistant applicatif (modèles :free / openrouter/free)
+# https://openrouter.ai/keys
+OPENROUTER_API_KEY = os.environ.get('OPENROUTER_API_KEY', '')
+OPENROUTER_MODEL = os.environ.get('OPENROUTER_MODEL', 'openrouter/free')
 
 # Hugging Face — Whisper (crédits Inference limités / souvent payants)
 # Désactivé par défaut. Pour forcer : USE_HF_WHISPER=1
@@ -189,6 +270,9 @@ USE_HF_WHISPER = os.environ.get('USE_HF_WHISPER', '0')
 ILLUSTRATION_MONTHLY_QUOTA = int(os.environ.get('ILLUSTRATION_MONTHLY_QUOTA', '30'))
 # Clé anonyme 0000000000 = gratuit. Compte gratuit optionnel : https://stablehorde.net/register
 AI_HORDE_API_KEY = os.environ.get('AI_HORDE_API_KEY', '0000000000')
+
+# Musique inspirée de la note — local offline toujours, HF MusicGen si HF_TOKEN
+MUSIC_MONTHLY_QUOTA = int(os.environ.get('MUSIC_MONTHLY_QUOTA', '20'))
 
 # AssemblyAI — diarisation (locuteurs) + sentiment fallback
 # https://www.assemblyai.com/dashboard/signup

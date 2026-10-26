@@ -1,0 +1,5 @@
+{% extends "backoffice/base.html" %}
+{% block page_title %}Désactiver la 2FA{% endblock %}
+{% block breadcrumb %}<a href="{% url 'profile' %}">Mon profil</a><span aria-current="page">Désactiver 2FA</span>{% endblock %}
+{% block heading %}Désactiver la 2FA{% endblock %}
+{% block content %}{% include "accounts/_totp_disable_body.html" %}{% endblock %}

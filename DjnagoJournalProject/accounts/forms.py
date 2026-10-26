@@ -62,10 +62,17 @@ class SignUpForm(StyledFormMixin, UserCreationForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['username'].label = "Nom d'utilisateur"
-        self.fields['username'].help_text = 'Lettres, chiffres et @/./+/-/_ uniquement.'
+        self.fields['username'].help_text = 'Lettres, chiffres et @ . + - _'
+        self.fields['password1'].label = 'Mot de passe'
+        self.fields['password1'].help_text = ''
+        self.fields['password2'].label = 'Confirmer le mot de passe'
+        self.fields['password2'].help_text = ''
         self.fields['first_name'].widget.attrs.update({'autocomplete': 'given-name', 'placeholder': 'Maya'})
-        self.fields['username'].widget.attrs.update({'placeholder': 'maya'})
+        self.fields['username'].widget.attrs.update({'placeholder': 'maya', 'autocomplete': 'username'})
         self.fields['email'].widget.attrs.update({'autocomplete': 'email', 'placeholder': 'maya@email.com'})
+        self.fields['password1'].widget.attrs.update({'autocomplete': 'new-password', 'placeholder': '••••••••'})
+        self.fields['password2'].widget.attrs.update({'autocomplete': 'new-password', 'placeholder': '••••••••'})
+
 
     def clean_email(self):
         email = self.cleaned_data['email'].strip()
@@ -80,11 +87,82 @@ class ProfileForm(StyledFormMixin, forms.ModelForm):
         fields = ('first_name', 'last_name', 'email')
         labels = {'first_name': 'Prénom', 'last_name': 'Nom', 'email': 'Adresse e-mail'}
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._original_email = (self.instance.email or '').lower() if self.instance.pk else ''
+
     def clean_email(self):
         email = self.cleaned_data['email'].strip()
         if email and User.objects.filter(email__iexact=email).exclude(pk=self.instance.pk).exists():
             raise forms.ValidationError('Un autre compte utilise déjà cette adresse e-mail.')
         return email
+
+    def save(self, commit=True):
+        user = super().save(commit=False)
+        if (user.email or '').lower() != self._original_email:
+            user.email_verified = False
+        if commit:
+            user.save()
+        return user
+
+
+class ProfilePhotoForm(StyledFormMixin, forms.ModelForm):
+    class Meta:
+        model = User
+        fields = ('photo',)
+        labels = {'photo': 'Photo de profil'}
+        help_texts = {'photo': 'JPG, PNG ou WebP — 5 Mo max.'}
+
+    def clean_photo(self):
+        photo = self.cleaned_data.get('photo')
+        if not photo:
+            return photo
+        if getattr(photo, 'size', 0) > 5 * 1024 * 1024:
+            raise forms.ValidationError('La photo ne doit pas dépasser 5 Mo.')
+        content_type = getattr(photo, 'content_type', '') or ''
+        if content_type and content_type not in ('image/jpeg', 'image/png', 'image/webp', 'image/gif'):
+            raise forms.ValidationError('Formats acceptés : JPG, PNG, WebP.')
+        return photo
+
+
+class OTPForm(StyledFormMixin, forms.Form):
+    code = forms.CharField(
+        label='Code à 6 chiffres',
+        max_length=6,
+        min_length=6,
+        widget=forms.TextInput(
+            attrs={
+                'inputmode': 'numeric',
+                'autocomplete': 'one-time-code',
+                'pattern': '[0-9]{6}',
+                'placeholder': '000000',
+                'aria-describedby': 'otp-help',
+            }
+        ),
+    )
+
+    def clean_code(self):
+        code = ''.join(c for c in self.cleaned_data['code'] if c.isdigit())
+        if len(code) != 6:
+            raise forms.ValidationError('Saisissez le code à 6 chiffres de votre application.')
+        return code
+
+
+class ConfirmPasswordForm(StyledFormMixin, forms.Form):
+    password = forms.CharField(
+        label='Mot de passe actuel',
+        widget=forms.PasswordInput(attrs={'autocomplete': 'current-password', 'placeholder': '••••••••'}),
+    )
+
+    def __init__(self, user, *args, **kwargs):
+        self.user = user
+        super().__init__(*args, **kwargs)
+
+    def clean_password(self):
+        password = self.cleaned_data['password']
+        if not self.user.check_password(password):
+            raise forms.ValidationError('Mot de passe incorrect.')
+        return password
 
 
 class StyledPasswordChangeForm(StyledFormMixin, PasswordChangeForm):
@@ -92,7 +170,34 @@ class StyledPasswordChangeForm(StyledFormMixin, PasswordChangeForm):
 
 
 class StyledPasswordResetForm(StyledFormMixin, PasswordResetForm):
-    pass
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['email'].label = 'Adresse e-mail du compte'
+        self.fields['email'].widget.attrs.update({
+            'placeholder': 'ex. maya@email.com',
+            'autocomplete': 'email',
+        })
+
+    def get_users(self, email):
+        """Compatible MongoDB : recherche e-mail insensible à la casse."""
+        email = (email or '').strip()
+        if not email:
+            return
+        try:
+            candidates = list(User.objects.filter(email__iexact=email, is_active=True))
+        except Exception:
+            candidates = []
+        if not candidates:
+            needle = email.lower()
+            candidates = [
+                u for u in User.objects.filter(is_active=True)
+                if (u.email or '').lower() == needle
+            ]
+        for user in candidates:
+            if user.has_usable_password():
+                yield user
+
+
 
 
 class StyledSetPasswordForm(StyledFormMixin, SetPasswordForm):

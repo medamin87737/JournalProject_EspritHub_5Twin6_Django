@@ -1,4 +1,5 @@
 {% extends "front/base.html" %}
+{% load static %}
 {% block title %}{% if is_edit %}Modifier « {{ entry.title }} »{% else %}Nouvelle entrée{% endif %}{% endblock %}
 {% block content %}
 <nav class="breadcrumb" aria-label="Fil d’Ariane">
@@ -29,7 +30,9 @@
       <div class="mood-options">
         {% for radio in form.mood %}
         <label class="mood-option{% if radio.data.value %} mood-{{ radio.data.value }}{% else %} is-none{% endif %}">
-          {{ radio.tag }}<span>{{ radio.choice_label }}</span>
+          {{ radio.tag }}
+          {% if radio.data.value %}<img class="mood-emoji" src="{% static 'img/emojis/' %}{{ radio.data.value }}.svg" alt="" width="22" height="22" decoding="async">{% endif %}
+          <span>{{ radio.choice_label }}</span>
         </label>
         {% endfor %}
       </div>
@@ -38,32 +41,34 @@
     <section class="recorder" id="enregistreur" data-recorder
       data-audio-input="{{ form.audio.id_for_label }}"
       data-text-input="{{ form.content.id_for_label }}"
+      data-emoji-base="{% static 'img/emojis/' %}"
       {% if voice_ready %}data-transcribe-url="{% url 'journal:ai_transcribe' %}"{% endif %}
       aria-labelledby="recorder-title">
       <div class="recorder-head">
-        <span class="recorder-icon"><i data-lucide="mic" aria-hidden="true"></i></span>
+        <button type="button" class="recorder-icon-btn" data-rec-toggle data-rec-phase="idle" aria-label="Démarrer l’enregistrement">
+          <span class="rec-phase-icon" data-rec-icon="idle"><i data-lucide="mic"></i></span>
+          <span class="rec-phase-icon" data-rec-icon="recording"><i data-lucide="square"></i></span>
+          <span class="rec-phase-icon" data-rec-icon="loading"><i data-lucide="loader-circle" class="rec-spin"></i></span>
+          <span class="rec-phase-icon" data-rec-icon="success"><i data-lucide="circle-check"></i></span>
+          <span class="rec-phase-icon" data-rec-icon="error"><i data-lucide="mic-off"></i></span>
+        </button>
         <div>
           <h2 id="recorder-title" class="recorder-title">Note vocale</h2>
-          <p class="muted small" data-rec-status role="status" aria-live="polite">Enregistrez votre voix directement depuis le navigateur.</p>
+          <p class="sr-only" data-rec-status role="status" aria-live="polite"></p>
         </div>
-        <span class="recorder-timer" data-rec-timer aria-label="Durée de l’enregistrement">00:00</span>
+        <span class="recorder-timer" data-rec-timer aria-label="Durée">00:00</span>
+        <button type="button" class="btn btn-icon btn-ghost" data-rec-discard hidden aria-label="Supprimer"><i data-lucide="trash-2" aria-hidden="true"></i></button>
       </div>
-      <div class="recorder-controls">
-        <button type="button" class="btn btn-primary" data-rec-start><i data-lucide="mic" aria-hidden="true"></i>Enregistrer</button>
-        <button type="button" class="btn btn-cta recorder-stop" data-rec-stop hidden><span class="rec-dot" aria-hidden="true"></span>Arrêter</button>
-        <button type="button" class="btn btn-ghost" data-rec-discard hidden><i data-lucide="trash-2" aria-hidden="true"></i>Supprimer l’enregistrement</button>
-        <label class="check-label recorder-dictate">
-          <input type="checkbox" class="check" data-rec-fill-content {% if voice_ready %}checked{% endif %} {% if not voice_ready %}disabled{% endif %}>
-          <span>Remplir le contenu avec la transcription complète (Whisper)</span>
-        </label>
+      <div class="voice-sentiment-badge is-pending" data-rec-sentiment hidden role="status" aria-live="polite">
+        <img class="voice-sentiment-emoji" data-rec-sentiment-emoji src="{% static 'img/emojis/pending.svg' %}" alt="" width="40" height="40" decoding="async">
+        <div class="voice-sentiment-copy">
+          <span class="voice-sentiment-kicker">Sentiment de la voix</span>
+          <strong data-rec-sentiment-label>Analyse…</strong>
+          <small data-rec-sentiment-raison></small>
+        </div>
       </div>
       <audio class="recorder-player" data-rec-player controls hidden></audio>
-      <p class="alert alert-warning small" data-rec-unsupported hidden><i data-lucide="mic-off" aria-hidden="true"></i><span class="alert-body">L’enregistrement n’est pas pris en charge ici. Vous pouvez importer un fichier audio dans la section « Médias ».</span></p>
-      {% if voice_ready %}
-      <p class="help"><i data-lucide="sparkles" aria-hidden="true"></i> À l’arrêt : Groq Whisper transcrit <strong>tout</strong> l’audio et remplit le champ Contenu (FR / AR / EN).</p>
-      {% else %}
-      <p class="help muted">Pour remplir le contenu auto, ajoutez <code>GROQ_API_KEY</code> — <a href="https://console.groq.com/keys" target="_blank" rel="noopener">clé 100% gratuite</a>.</p>
-      {% endif %}
+      <p class="alert alert-warning small" data-rec-unsupported hidden><i data-lucide="mic-off" aria-hidden="true"></i><span class="alert-body">Navigateur non supporté — importez un fichier audio.</span></p>
     </section>
 
     {% include "partials/field.html" with field=form.content extra_class="field-writing" %}
@@ -72,23 +77,19 @@
       data-url-aide="{% url 'journal:ai_aide' %}"
       data-url-tags="{% url 'journal:ai_tags' %}"
       data-url-mood="{% url 'journal:ai_mood' %}"
-      data-url-title="{% url 'journal:ai_suggest_title' %}"
-      data-url-intentions="{% url 'journal:ai_extract_intentions' %}"
-      data-url-reminder="{% url 'journal:reminder_from_intention' %}"
+      {% if not ai_ready %}data-ai-off{% endif %}
       aria-labelledby="ai-assist-title">
       <div class="ai-assist-head">
         <span class="ai-assist-icon"><i data-lucide="sparkles" aria-hidden="true"></i></span>
         <div>
-          <h2 id="ai-assist-title" class="card-title">Assistance IA & Intentions</h2>
-          <p class="muted small">Suggestions à partir de votre texte (titre, tags, humeur et détection d'objectifs avec création de rappels).</p>
+          <h2 id="ai-assist-title" class="card-title">Aide Gemini</h2>
+          <p class="muted small">{% if ai_ready %}Suggestions réelles à partir de votre texte — vous validez avant d’appliquer.{% else %}Ajoutez <code>GROQ_API_KEY</code> (<a href="https://console.groq.com/keys" target="_blank" rel="noopener">100% gratuit, sans CB</a>) pour activer l’IA.{% endif %}</p>
         </div>
       </div>
       <div class="ai-assist-actions">
-        <button type="button" class="btn btn-soft btn-sm" data-ai-action="title"><i data-lucide="heading" aria-hidden="true"></i>Suggérer un titre</button>
-        <button type="button" class="btn btn-soft btn-sm" data-ai-action="intentions"><i data-lucide="calendar-check" aria-hidden="true"></i>Repérer mes objectifs</button>
+        <button type="button" class="btn btn-soft btn-sm" data-ai-action="aide" {% if not ai_ready %}disabled{% endif %}><i data-lucide="lightbulb" aria-hidden="true"></i>3 pistes d’écriture</button>
         <button type="button" class="btn btn-soft btn-sm" data-ai-action="tags" {% if not ai_ready %}disabled{% endif %}><i data-lucide="tags" aria-hidden="true"></i>Suggérer des tags</button>
         <button type="button" class="btn btn-soft btn-sm" data-ai-action="mood" {% if not ai_ready %}disabled{% endif %}><i data-lucide="heart-pulse" aria-hidden="true"></i>Détecter l’humeur</button>
-        <button type="button" class="btn btn-soft btn-sm" data-ai-action="aide" {% if not ai_ready %}disabled{% endif %}><i data-lucide="lightbulb" aria-hidden="true"></i>3 pistes d’écriture</button>
       </div>
       <p class="ai-assist-status muted small" data-ai-status role="status" aria-live="polite" hidden></p>
       <ul class="ai-assist-list" data-ai-results hidden></ul>
@@ -101,6 +102,18 @@
       {% include "partials/field.html" with field=form.entry_date %}
       {% include "partials/field.html" with field=form.categorie %}
       {% include "partials/field.html" with field=form.location icon="map-pin" %}
+      <div class="location-map-block" data-location-map data-input-id="{{ form.location.id_for_label }}">
+        <div class="location-map-toolbar">
+          <button type="button" class="btn btn-soft btn-sm" data-location-search>
+            <i data-lucide="map" aria-hidden="true"></i> Afficher sur la carte
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" data-location-geo aria-label="Ma position">
+            <i data-lucide="locate" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="location-map" id="entry-location-map" role="img" aria-label="Carte du lieu de l’entrée"></div>
+        <p class="muted small" data-location-status role="status">Saisissez un lieu puis cliquez « Afficher sur la carte ».</p>
+      </div>
       {% include "partials/field.html" with field=form.tags_input icon="tag" %}
     </section>
 

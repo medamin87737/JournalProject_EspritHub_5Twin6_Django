@@ -1,0 +1,25 @@
+{% extends "accounts/base_auth.html" %}
+{% block title %}Vérification 2FA{% endblock %}
+{% block visual_eyebrow %}Sécurité{% endblock %}
+{% block visual_quote %}Un second facteur pour protéger votre journal.{% endblock %}
+{% block panel %}
+<header class="auth-head">
+  <span class="auth-icon"><i data-lucide="shield-check" aria-hidden="true"></i></span>
+  <h1>Double authentification</h1>
+  <p class="muted">Saisissez le code à 6 chiffres de votre application (Google Authenticator, Authy…).</p>
+</header>
+{% if user_hint %}
+<p class="muted small mb-4" id="otp-help">Compte : {{ user_hint }}</p>
+{% endif %}
+{% include "partials/form_errors.html" %}
+<form method="post" class="form-stack" data-loading novalidate autocomplete="off" aria-describedby="otp-help">
+  {% csrf_token %}
+  {% include "partials/field.html" with field=form.code icon="shield-check" %}
+  <button type="submit" class="btn btn-primary btn-lg btn-block" data-loading-label="Vérification…">
+    <span class="spinner" aria-hidden="true"></span>
+    <i data-lucide="shield-check" aria-hidden="true"></i>
+    <span data-label>Valider le code</span>
+  </button>
+</form>
+<p class="auth-switch"><a href="{% url 'login' %}">Retour à la connexion</a></p>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "public/base.html" %}
+{% block title %}Erreur serveur{% endblock %}
+{% block content %}
+<section class="section">
+  <div class="container error-page">
+    <span class="empty-icon" aria-hidden="true"><i data-lucide="server-crash"></i></span>
+    <span class="eyebrow">Erreur 500</span>
+    <h1>Une erreur est survenue</h1>
+    <p class="lead">Le serveur a rencontré un problème inattendu. Réessayez dans un instant. Si cela continue, contactez l’équipe EspritHub.</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="{% url 'home' %}">Retour à l’accueil</a>
+      <a class="btn" href="{% url 'login' %}">Se connecter</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

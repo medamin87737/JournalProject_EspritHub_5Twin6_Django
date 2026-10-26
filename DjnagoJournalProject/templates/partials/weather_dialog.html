@@ -1,0 +1,44 @@
+<dialog class="weather-dialog" id="weather-dialog" aria-labelledby="weather-dialog-title">
+  <div class="weather-dialog-inner">
+    <header class="weather-dialog-head">
+      <div>
+        <h2 id="weather-dialog-title">Météo &amp; carte</h2>
+        <p class="muted small" id="weather-place-label">Chargement…</p>
+      </div>
+      <button type="button" class="btn btn-icon btn-ghost" data-weather-close aria-label="Fermer la météo">
+        <i data-lucide="x" aria-hidden="true"></i>
+      </button>
+    </header>
+
+    <form class="weather-search" data-weather-search role="search">
+      <label class="sr-only" for="weather-q">Rechercher un lieu</label>
+      <i data-lucide="map-pin" aria-hidden="true"></i>
+      <input id="weather-q" class="input" type="search" name="q" placeholder="ex. Sidi Bou Saïd, Tunis…" autocomplete="off">
+      <button type="submit" class="btn btn-primary btn-sm">Voir</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-weather-geo aria-label="Utiliser ma position">
+        <i data-lucide="locate" aria-hidden="true"></i>
+      </button>
+    </form>
+
+    <div class="weather-map" id="weather-map" role="img" aria-label="Carte du lieu sélectionné"></div>
+
+    <div class="weather-now" data-weather-now aria-live="polite">
+      <div class="weather-now-main">
+        <i data-lucide="cloud-sun" aria-hidden="true" data-weather-icon></i>
+        <div>
+          <p class="weather-temp"><span data-weather-temp>—</span><small>°C</small></p>
+          <p class="weather-desc" data-weather-desc>—</p>
+        </div>
+      </div>
+      <ul class="weather-meta">
+        <li><span>Ressenti</span><strong data-weather-feels>—</strong></li>
+        <li><span>Humidité</span><strong data-weather-humidity>—</strong></li>
+        <li><span>Vent</span><strong data-weather-wind>—</strong></li>
+      </ul>
+    </div>
+
+    <div class="weather-days" data-weather-days aria-label="Prévisions sur 3 jours"></div>
+    <p class="weather-error muted small" data-weather-error hidden role="alert"></p>
+    <p class="weather-credit muted small">Météo &amp; lieux : <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> (gratuit) · carte : <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a></p>
+  </div>
+</dialog>

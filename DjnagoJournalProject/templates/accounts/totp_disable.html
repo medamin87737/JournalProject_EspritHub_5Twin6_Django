@@ -1,0 +1,12 @@
+{% extends "front/base.html" %}
+{% block title %}Désactiver la 2FA{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Sécurité</span>
+    <h1>Désactiver la 2FA</h1>
+    <p class="muted">Confirmez votre identité pour retirer la double authentification.</p>
+  </div>
+</header>
+{% include "accounts/_totp_disable_body.html" %}
+{% endblock %}

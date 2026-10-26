@@ -1,0 +1,15 @@
+<div class="card card-pad">
+  <p class="mb-4">Vos données sont conservées. Seule la connexion est bloquée.</p>
+  {% include "partials/form_errors.html" %}
+  <form method="post" class="form-stack" data-loading novalidate>
+    {% csrf_token %}
+    {% include "partials/field.html" with field=form.password icon="key-round" %}
+    <div class="form-actions">
+      <a class="btn btn-ghost" href="{% url 'profile' %}">Annuler</a>
+      <button type="submit" class="btn btn-danger" data-loading-label="Désactivation…">
+        <span class="spinner" aria-hidden="true"></span>
+        <span data-label>Désactiver mon compte</span>
+      </button>
+    </div>
+  </form>
+</div>

@@ -6,17 +6,47 @@
   <div>
     <span class="eyebrow">Votre espace</span>
     <h1>Profil &amp; paramètres</h1>
-    <p class="muted">Gérez vos informations personnelles, votre sécurité et vos données.</p>
+    <p class="muted">Photo, e-mail, sécurité 2FA et gestion du compte.</p>
   </div>
 </header>
 
 <div class="profile-layout">
   <section class="card card-pad profile-summary" aria-label="Résumé du compte">
-    <span class="avatar avatar-lg">{{ user|initials }}</span>
+    <div class="profile-avatar-block">
+      {% if user.has_photo %}
+      <img class="avatar avatar-xl avatar-img" src="{% url 'profile_photo_media' %}" alt="Photo de profil de {{ user.get_full_name|default:user.username }}">
+      {% else %}
+      <span class="avatar avatar-xl" aria-hidden="true">{{ user|initials }}</span>
+      {% endif %}
+      <form method="post" action="{% url 'profile_photo' %}" enctype="multipart/form-data" class="profile-photo-form" data-loading>
+        {% csrf_token %}
+        <label class="btn btn-ghost btn-sm" for="id_photo">
+          <i data-lucide="camera" aria-hidden="true"></i>
+          <span>{% if user.has_photo %}Changer{% else %}Ajouter une photo{% endif %}</span>
+        </label>
+        <input type="file" name="photo" id="id_photo" accept="image/jpeg,image/png,image/webp,image/gif" class="sr-only" onchange="this.form.requestSubmit()">
+      </form>
+      {% if user.has_photo %}
+      <form method="post" action="{% url 'profile_photo_delete' %}" onsubmit="return confirm('Supprimer la photo de profil ?');">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-ghost btn-sm is-danger-text">Retirer la photo</button>
+      </form>
+      {% endif %}
+    </div>
     <div>
       <h2 class="card-title">{{ user.get_full_name|default:user.username }}</h2>
       <p class="muted small">@{{ user.username }} · membre depuis {{ user.date_joined|date:"F Y" }}</p>
-      <p class="mt-3">{% if user.is_admin %}<span class="badge badge-info no-dot">Administrateur</span>{% else %}<span class="badge no-dot">Utilisateur</span>{% endif %}</p>
+      <p class="mt-3 profile-badges">
+        <span class="badge no-dot">Utilisateur</span>
+        {% if user.email_verified %}
+        <span class="badge badge-success no-dot"><i data-lucide="badge-check" aria-hidden="true"></i> E-mail vérifié</span>
+        {% else %}
+        <span class="badge badge-warning no-dot">E-mail non vérifié</span>
+        {% endif %}
+        {% if user.totp_enabled %}
+        <span class="badge badge-info no-dot"><i data-lucide="shield-check" aria-hidden="true"></i> 2FA active</span>
+        {% endif %}
+      </p>
     </div>
     <dl class="profile-stats">
       <div><dt>Entrées</dt><dd>{{ stats.entries }}</dd></div>
@@ -27,7 +57,7 @@
 
   <section class="card card-pad" aria-labelledby="info-title">
     <h2 id="info-title" class="card-title">Informations personnelles</h2>
-    <p class="muted small mb-4">Votre prénom est utilisé pour personnaliser l’accueil. L’adresse e-mail sert à récupérer votre mot de passe.</p>
+    <p class="muted small mb-4">Modifier l’e-mail annule la vérification : un nouveau lien sera nécessaire.</p>
     {% include "partials/form_errors.html" %}
     <form method="post" class="form-stack" data-guard data-loading novalidate>
       {% csrf_token %}
@@ -43,22 +73,50 @@
   </section>
 
   <section class="card card-pad settings-list" aria-labelledby="security-title">
-    <h2 id="security-title" class="card-title">Sécurité &amp; données</h2>
+    <h2 id="security-title" class="card-title">Sécurité &amp; vérification</h2>
+
+    <div class="setting-row setting-row-static">
+      <span class="setting-icon"><i data-lucide="mail" aria-hidden="true"></i></span>
+      <span>
+        <strong>Vérification e-mail</strong>
+        <small>{% if user.email_verified %}Adresse confirmée{% else %}Confirmez {{ user.email }}{% endif %}</small>
+      </span>
+      {% if not user.email_verified %}
+      <form method="post" action="{% url 'email_verify_send' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-sm btn-primary">Envoyer le lien</button>
+      </form>
+      {% else %}
+      <span class="badge badge-success no-dot">OK</span>
+      {% endif %}
+    </div>
+
     <a class="setting-row" href="{% url 'password_change' %}">
       <span class="setting-icon"><i data-lucide="key-round" aria-hidden="true"></i></span>
       <span><strong>Mot de passe</strong><small>Modifier votre mot de passe de connexion</small></span>
       <i data-lucide="chevron-right" aria-hidden="true"></i>
     </a>
+
+    {% if user.totp_enabled %}
+    <a class="setting-row" href="{% url 'totp_disable' %}">
+      <span class="setting-icon"><i data-lucide="shield-check" aria-hidden="true"></i></span>
+      <span><strong>Double authentification (2FA)</strong><small>Activée — code QR / OTP à chaque connexion</small></span>
+      <i data-lucide="chevron-right" aria-hidden="true"></i>
+    </a>
+    {% else %}
+    <a class="setting-row" href="{% url 'totp_setup' %}">
+      <span class="setting-icon"><i data-lucide="shield" aria-hidden="true"></i></span>
+      <span><strong>Double authentification (2FA)</strong><small>Activer un QR code + code OTP</small></span>
+      <i data-lucide="chevron-right" aria-hidden="true"></i>
+    </a>
+    {% endif %}
+
     <a class="setting-row" href="{% url 'journal:export' %}">
       <span class="setting-icon"><i data-lucide="download" aria-hidden="true"></i></span>
       <span><strong>Exporter mon journal</strong><small>Télécharger toutes vos entrées au format CSV</small></span>
       <i data-lucide="chevron-right" aria-hidden="true"></i>
     </a>
-    <a class="setting-row" href="{% url 'journal:reminders' %}">
-      <span class="setting-icon"><i data-lucide="alarm-clock" aria-hidden="true"></i></span>
-      <span><strong>Rappels</strong><small>{{ stats.reminders }} rappel{{ stats.reminders|pluralize }} en attente</small></span>
-      <i data-lucide="chevron-right" aria-hidden="true"></i>
-    </a>
+
     <form method="post" action="{% url 'logout' %}" class="setting-row-form">
       {% csrf_token %}
       <button type="submit" class="setting-row">
@@ -67,6 +125,20 @@
         <i data-lucide="chevron-right" aria-hidden="true"></i>
       </button>
     </form>
+  </section>
+
+  <section class="card card-pad settings-list danger-zone" aria-labelledby="danger-title">
+    <h2 id="danger-title" class="card-title">Zone dangereuse</h2>
+    <a class="setting-row" href="{% url 'account_deactivate' %}">
+      <span class="setting-icon is-danger"><i data-lucide="user-round-x" aria-hidden="true"></i></span>
+      <span><strong>Désactiver mon compte</strong><small>Bloquer la connexion sans supprimer les données</small></span>
+      <i data-lucide="chevron-right" aria-hidden="true"></i>
+    </a>
+    <a class="setting-row is-danger" href="{% url 'account_delete' %}">
+      <span class="setting-icon is-danger"><i data-lucide="trash-2" aria-hidden="true"></i></span>
+      <span><strong>Supprimer mon compte</strong><small>Suppression définitive — irréversible</small></span>
+      <i data-lucide="chevron-right" aria-hidden="true"></i>
+    </a>
   </section>
 </div>
 {% endblock %}

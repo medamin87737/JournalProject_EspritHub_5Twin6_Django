@@ -1,0 +1,12 @@
+{% extends "front/base.html" %}
+{% block title %}Désactiver mon compte{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <span class="eyebrow">Compte</span>
+    <h1>Désactiver mon compte</h1>
+    <p class="muted">Vous ne pourrez plus vous connecter jusqu’à réactivation par un administrateur.</p>
+  </div>
+</header>
+{% include "accounts/_account_deactivate_body.html" %}
+{% endblock %}
