@@ -23,17 +23,24 @@ django.setup()
 from journal.models import EntreeJournal
 from accounts.models import User
 
-# Récupérer l'utilisateur avec rôle 'user' (le rôle membre standard du journal)
-user = User.objects.filter(role=User.Role.USER).first()
-if not user:
-    # Fallback au premier utilisateur si aucun rôle user explicite
-    user = User.objects.first()
+# Déterminer les utilisateurs cibles
+target_users = []
+if len(sys.argv) > 1 and sys.argv[1].strip():
+    target = sys.argv[1].strip()
+    u = User.objects.filter(username=target).first() or User.objects.filter(email=target).first()
+    if u:
+        target_users = [u]
+    else:
+        print(f"❌ Utilisateur '{target}' introuvable.")
+        sys.exit(1)
+else:
+    target_users = list(User.objects.all())
 
-if not user:
+if not target_users:
     print("❌ Aucun utilisateur trouvé. Veuillez créer un compte utilisateur d'abord.")
     sys.exit(1)
 
-print(f"✅ Utilisateur sélectionné : {user.username} ({user.email}) - Rôle: {user.role}")
+print(f"✅ Utilisateurs ciblés ({len(target_users)}) : {', '.join(u.username for u in target_users)}")
 
 # Date de référence (aujourd'hui)
 today = date.today()
@@ -175,48 +182,47 @@ J'espère qu'on pourra se réconcilier bientôt. La famille, c'est ce qu'il y a 
 # Créer les entrées
 print("\n🔄 Création des entrées de journal...\n")
 
-created_count = 0
-for entry_data in entries_data:
-    entry_date = today - timedelta(days=entry_data["days_ago"])
-    
-    # Vérifier si l'entrée existe déjà
-    existing = EntreeJournal.objects.filter(
-        author=user,
-        title=entry_data["title"],
-        entry_date=entry_date
-    ).first()
-    
-    if existing:
-        print(f"⏭️  Entrée déjà existante : {entry_data['title']} ({entry_date})")
-        continue
-    
-    # Créer l'entrée
-    entry = EntreeJournal.objects.create(
-        author=user,
-        title=entry_data["title"],
-        content=entry_data["content"],
-        mood=entry_data["mood"],
-        entry_date=entry_date,
-        location=entry_data["location"],
-        categorie=entry_data["categorie"],
-        tags_legacy=entry_data["tags"]
-    )
-    
-    if hasattr(entry, 'sync_tags_from_names'):
-        tag_list = [t.strip() for t in entry_data["tags"].split(',') if t.strip()]
-        entry.sync_tags_from_names(tag_list)
-    
-    created_count += 1
-    print(f"✅ Créée : {entry.title}")
-    print(f"   📅 Date : {entry_date}")
-    print(f"   😊 Humeur : {entry.get_mood_display()}")
-    print(f"   📍 Lieu : {entry.location}")
-    print()
+total_created = 0
+for u in target_users:
+    created_count = 0
+    print(f"👤 Traitement pour l'utilisateur : {u.username} ({u.email})")
+    for entry_data in entries_data:
+        entry_date = today - timedelta(days=entry_data["days_ago"])
+        
+        # Vérifier si l'entrée existe déjà
+        existing = EntreeJournal.objects.filter(
+            author=u,
+            title=entry_data["title"],
+            entry_date=entry_date
+        ).first()
+        
+        if existing:
+            continue
+        
+        # Créer l'entrée
+        entry = EntreeJournal.objects.create(
+            author=u,
+            title=entry_data["title"],
+            content=entry_data["content"],
+            mood=entry_data["mood"],
+            entry_date=entry_date,
+            location=entry_data["location"],
+            categorie=entry_data["categorie"],
+            tags_legacy=entry_data["tags"]
+        )
+        
+        if hasattr(entry, 'sync_tags_from_names'):
+            tag_list = [t.strip() for t in entry_data["tags"].split(',') if t.strip()]
+            entry.sync_tags_from_names(tag_list)
+        
+        created_count += 1
+        total_created += 1
+
+    print(f"   ✅ {created_count} nouvelles entrées créées (Total pour {u.username}: {EntreeJournal.objects.filter(author=u).count()})")
 
 print(f"\n{'='*60}")
-print(f"✨ Résumé : {created_count} nouvelles entrées créées !")
-print(f"📊 Total d'entrées pour {user.email} : {EntreeJournal.objects.filter(author=user).count()}")
+print(f"✨ Résumé : {total_created} nouvelles entrées créées au total !")
 print(f"{'='*60}\n")
 
-print("🎉 Vos entrées de test sont prêtes !")
-print("🔗 Vous pouvez maintenant tester le Module 3 : Résumé IA")
+print("🎉 Vos entrées de test sont prêtes pour tous les utilisateurs !")
+print("🔗 Vous pouvez maintenant tester le Module 3 : Résumé IA sur n'importe quel compte !")

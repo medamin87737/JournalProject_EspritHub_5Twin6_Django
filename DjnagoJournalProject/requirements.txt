@@ -1,0 +1,21 @@
+asgiref==3.12.1
+Django==5.2.18
+django-mongodb-backend==5.2.4
+dnspython==2.9.0
+google-generativeai==0.8.6
+google-api-core==2.25.2
+grpcio-status==1.71.2
+protobuf>=5.26.1,<6
+Pillow>=10.0.0
+numpy>=1.26.0
+opencv-python-headless>=4.8.0,<5
+pyotp>=2.9.0
+qrcode[pil]>=8.0
+pymongo==4.19.0
+reportlab>=4.0.0
+requests==2.34.2
+sqlparse==0.6.0
+tzdata==2026.5
+
+# Module 3 tendances
+pandas>=2.0
