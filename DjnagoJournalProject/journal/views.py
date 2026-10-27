@@ -2198,8 +2198,6 @@ def musique_media(request, pk):
 
 
 @member_required
-@require_POST
-
 def weather_api(request):
     """Météo + coords pour la popup carte (Open-Meteo, sans clé)."""
     from . import weather_service
