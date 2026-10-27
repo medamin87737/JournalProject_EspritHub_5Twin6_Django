@@ -19,3 +19,7 @@ tzdata==2026.5
 
 # Module 3 tendances (optionnel)
 pandas>=2.0
+
+# Hébergement Render / Production
+gunicorn>=21.2.0
+whitenoise>=6.6.0
