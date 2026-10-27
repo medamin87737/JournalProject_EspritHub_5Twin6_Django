@@ -10,6 +10,13 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import Entry, Reminder
+from .test_bnf import (
+    BNFUnitTests,
+    BNFIntegrationAndAPITests,
+    BNFSecurityOWASPTests,
+    BNFRolePermissionsAndURLBypassTests,
+    BNFRobustnessAndErrorPagesTests,
+)
 
 User = get_user_model()
 TINY_GIF = (

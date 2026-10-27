@@ -383,8 +383,11 @@ def entry_detail(request, pk):
             similar = []
     try:
         note_vocale = entry.note_vocale
-    except NoteVocale.DoesNotExist:
+    except (NoteVocale.DoesNotExist, AttributeError):
         note_vocale = None
+    if entry.audio and not note_vocale:
+        from .voice_jobs import start_for_entry
+        note_vocale = start_for_entry(entry)
     illustrations = list(entry.illustrations.all()[:12])
     principale = next((i for i in illustrations if i.est_principale and i.statut == ImageGeneree.Statut.TERMINEE), None)
     if principale is None:
@@ -473,14 +476,15 @@ def entry_create(request):
         entry.save()
         form._apply_tags(entry)
         _save_embedding_best_effort(entry)
-        if entry.audio and voice_ai.transcription_ready():
+        if entry.audio:
             start_for_entry(entry)
-            messages.info(request, 'Transcription de la note vocale lancée en arrière-plan (Groq / AssemblyAI).')
-        elif entry.audio:
-            messages.warning(
-                request,
-                'Audio enregistré, mais aucune API de transcription. Ajoutez GROQ_API_KEY : https://console.groq.com/keys',
-            )
+            if voice_ai.transcription_ready():
+                messages.info(request, 'Transcription de la note vocale lancée en arrière-plan (Groq / AssemblyAI).')
+            else:
+                messages.warning(
+                    request,
+                    'Audio enregistré, mais aucune API de transcription. Ajoutez GROQ_API_KEY : https://console.groq.com/keys',
+                )
         messages.success(request, 'Votre entrée a été enregistrée dans votre journal privé.')
         return redirect(entry)
     return render(
@@ -549,7 +553,10 @@ def entry_media(request, pk, kind):
         handle = field.open('rb')
     except FileNotFoundError:
         raise Http404
-    content_type = mimetypes.guess_type(field.name)[0] or 'application/octet-stream'
+    header = handle.read(32)
+    handle.seek(0)
+    from .safe_storage import sniff_content_type
+    content_type = sniff_content_type(field.name, header)
     response = FileResponse(handle, content_type=content_type)
     response['Cache-Control'] = 'private, max-age=3600'
     return response

@@ -53,6 +53,7 @@ class EntryForm(StyledFormMixin, forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['title'].required = False
         self.fields['mood'].required = False
         self.fields['mood'].choices = [c for c in self.fields['mood'].choices if c[0]] + [('', 'Non précisée')]
         self.fields['categorie'].required = False
@@ -72,6 +73,13 @@ class EntryForm(StyledFormMixin, forms.ModelForm):
             del self.fields['remove_audio']
         if not (self.instance.pk and self.instance.est_verrouillee):
             del self.fields['clear_pin']
+
+    def clean_title(self):
+        title = (self.cleaned_data.get('title') or '').strip()
+        if not title:
+            from django.utils import timezone
+            return f"Note vocale du {timezone.localdate().strftime('%d/%m/%Y')}"
+        return title
 
     def clean_photo(self):
         photo = self.cleaned_data.get('photo')
@@ -104,13 +112,13 @@ class EntryForm(StyledFormMixin, forms.ModelForm):
         storage = EntreeJournal._meta.get_field('photo').storage
         for name in ('photo', 'audio'):
             previous = self._previous_files[name]
-            if name in self.changed_data:
-                if previous:
-                    storage.delete(previous)
-            elif self.cleaned_data.get(f'remove_{name}'):
+            if self.cleaned_data.get(f'remove_{name}'):
                 if previous:
                     storage.delete(previous)
                 setattr(entry, name, '')
+            elif name in self.changed_data:
+                if previous:
+                    storage.delete(previous)
 
         pin = self.cleaned_data.get('pin')
         if self.cleaned_data.get('clear_pin'):

@@ -258,7 +258,10 @@
   function initRecorder() {
     const root = $("[data-recorder]");
     if (!root) return;
-    const fileInput = document.getElementById(root.dataset.audioInput);
+    const fileInput =
+      document.getElementById(root.dataset.audioInput) ||
+      document.querySelector('input[type="file"][name="audio"]') ||
+      document.querySelector("#id_audio");
     const textArea =
       document.getElementById(root.dataset.textInput) ||
       document.querySelector("#id_content") ||
@@ -591,6 +594,13 @@
         } catch (_) {}
         if (player) player.src = URL.createObjectURL(blob);
 
+        const titleEl = document.querySelector("#id_title");
+        if (titleEl && !titleEl.value.trim()) {
+          const now = new Date();
+          titleEl.value = `Note vocale du ${now.toLocaleDateString("fr-FR")}`;
+          titleEl.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+
         // Humeur tout de suite à partir du texte déjà transcrit (pas d’attente LLM)
         const existingText =
           lastWhisperText ||
@@ -670,6 +680,61 @@
         hideSentiment();
         setState("idle");
       });
+    }
+
+    const form = root.closest("form");
+    if (form) {
+      form.addEventListener("submit", async (event) => {
+        if (recorder && recorder.state === "recording") {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+
+          const submitBtn = event.submitter || form.querySelector("[type=submit]");
+          if (submitBtn) {
+            submitBtn.classList.add("is-loading");
+            submitBtn.disabled = true;
+          }
+
+          await new Promise((resolve) => {
+            const originalOnStop = recorder.onstop;
+            recorder.onstop = async (e) => {
+              if (typeof originalOnStop === "function") {
+                await originalOnStop(e);
+              }
+              resolve();
+            };
+            stopRecording();
+          });
+
+          const titleInput = form.querySelector("#id_title");
+          if (titleInput && !titleInput.value.trim()) {
+            const now = new Date();
+            titleInput.value = `Note vocale du ${now.toLocaleDateString("fr-FR")}`;
+          }
+
+          if (submitBtn) {
+            submitBtn.classList.remove("is-loading");
+            submitBtn.disabled = false;
+          }
+          form.submit();
+          return;
+        }
+
+        if (root.dataset.state === "loading" && recorder) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          window.setTimeout(() => {
+            form.submit();
+          }, 350);
+          return;
+        }
+
+        const titleInput = form.querySelector("#id_title");
+        if (titleInput && !titleInput.value.trim() && fileInput && fileInput.files && fileInput.files.length > 0) {
+          const now = new Date();
+          titleInput.value = `Note vocale du ${now.toLocaleDateString("fr-FR")}`;
+        }
+      }, true);
     }
 
     setState("idle");

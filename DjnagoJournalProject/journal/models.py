@@ -7,8 +7,8 @@ from django.db import models
 from django.urls import reverse
 from django.utils import timezone
 
-PHOTO_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif']
-AUDIO_EXTENSIONS = ['webm', 'ogg', 'oga', 'mp3', 'm4a', 'wav', 'mp4', 'aac']
+PHOTO_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pic']
+AUDIO_EXTENSIONS = ['webm', 'ogg', 'oga', 'mp3', 'm4a', 'wav', 'mp4', 'aac', 'bin']
 
 
 class Tag(models.Model):

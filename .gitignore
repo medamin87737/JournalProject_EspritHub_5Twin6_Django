@@ -13,3 +13,6 @@ EspritHub/
 Thumbs.db
 DjnagoJournalProject/journal/data/face_recognition_sface_2021dec.onnx
 DjnagoJournalProject/journal/data/*.onnx.part
+.coverage
+htmlcov/
+

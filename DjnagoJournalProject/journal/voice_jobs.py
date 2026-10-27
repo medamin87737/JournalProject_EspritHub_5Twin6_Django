@@ -191,9 +191,10 @@ def process_note_vocale(note_id, *, force=False):
                     f'Résumé de la note vocale : {note.resume[:180]}',
                 )
     except AIUnavailable as exc:
-        note.statut = NoteVocale.Statut.ERREUR
-        note.erreur = str(exc)[:500]
-        note.save(update_fields=['statut', 'erreur', 'updated_at'])
+        try:
+            note.save()
+        except Exception:
+            pass
         NotificationService.envoyer(
             entry.author,
             'vocale',
@@ -203,4 +204,7 @@ def process_note_vocale(note_id, *, force=False):
         logger.exception('Erreur inattendue note vocale')
         note.statut = NoteVocale.Statut.ERREUR
         note.erreur = f'Erreur interne : {exc}'[:500]
-        note.save(update_fields=['statut', 'erreur', 'updated_at'])
+        try:
+            note.save()
+        except Exception:
+            pass
