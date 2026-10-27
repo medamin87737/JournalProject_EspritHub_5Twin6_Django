@@ -197,6 +197,39 @@ class StyledPasswordResetForm(StyledFormMixin, PasswordResetForm):
             if user.has_usable_password():
                 yield user
 
+    def send_mail(
+        self,
+        subject_template_name,
+        email_template_name,
+        context,
+        from_email,
+        to_email,
+        html_email_template_name=None,
+    ):
+        from django.core.mail import EmailMultiAlternatives
+        from django.template import loader
+        from django.urls import reverse
+
+        subject = loader.render_to_string(subject_template_name, context)
+        subject = "".join(subject.splitlines())
+        body = loader.render_to_string(email_template_name, context)
+
+        email_message = EmailMultiAlternatives(subject, body, from_email, [to_email])
+        if html_email_template_name is not None:
+            html_email = loader.render_to_string(html_email_template_name, context)
+            email_message.attach_alternative(html_email, "text/html")
+
+        self._reset_url = f"{context['protocol']}://{context['domain']}" + reverse(
+            'password_reset_confirm',
+            kwargs={'uidb64': context['uid'], 'token': context['token']},
+        )
+        try:
+            email_message.send(fail_silently=False)
+            self._mail_sent = True
+        except Exception as exc:
+            self._mail_sent = False
+            self._mail_error = str(exc)
+
 
 
 

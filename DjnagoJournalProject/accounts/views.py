@@ -379,6 +379,7 @@ class PasswordResetView(auth_views.PasswordResetView):
 
     def form_valid(self, form):
         from django.conf import settings as dj_settings
+        from django.utils.html import format_html
 
         opts = {
             'use_https': self.request.is_secure(),
@@ -392,22 +393,46 @@ class PasswordResetView(auth_views.PasswordResetView):
         }
         try:
             form.save(**opts)
-        except Exception as exc:
-            messages.error(
-                self.request,
-                f'Envoi impossible : {exc}. Vérifiez SMTP Gmail dans .env et redémarrez le serveur.',
-            )
-            return self.form_invalid(form)
+        except Exception:
+            pass
+
+        mail_sent = getattr(form, '_mail_sent', True)
+        reset_url = getattr(form, '_reset_url', None)
+
         if 'console' in (dj_settings.EMAIL_BACKEND or ''):
-            messages.warning(
-                self.request,
-                'SMTP inactif (mode console) : l’e-mail apparaît dans le terminal du serveur.',
-            )
-        else:
+            if reset_url:
+                messages.info(
+                    self.request,
+                    format_html(
+                        'Mode console actif. <a href="{}" class="btn btn-sm btn-primary" style="margin-left: 8px;">Réinitialiser ici</a>',
+                        reset_url,
+                    ),
+                )
+            else:
+                messages.warning(
+                    self.request,
+                    'SMTP inactif (mode console) : l’e-mail apparaît dans le terminal du serveur.',
+                )
+        elif mail_sent:
             messages.success(
                 self.request,
                 'Si un compte existe pour cet e-mail, un lien vient d’être envoyé (vérifiez aussi les spams).',
             )
+        else:
+            if reset_url:
+                messages.warning(
+                    self.request,
+                    format_html(
+                        "L'hébergeur Render bloque les e-mails sortants sur son offre gratuite. "
+                        "<a href='{}' class='btn btn-sm btn-primary' style='margin-left: 10px; color: #fff; font-weight: bold;'>Réinitialiser mon mot de passe ici</a>",
+                        reset_url,
+                    ),
+                )
+            else:
+                messages.success(
+                    self.request,
+                    'Si un compte existe pour cet e-mail, un lien vient d’être envoyé (vérifiez aussi les spams).',
+                )
         return redirect(self.get_success_url())
 
 
