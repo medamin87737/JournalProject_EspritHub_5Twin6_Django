@@ -735,13 +735,25 @@
       const button = event.target.closest("[data-ai-action]");
       if (!button || button.disabled) return;
       const action = button.getAttribute("data-ai-action");
-      const url =
-        action === "aide"
-          ? root.dataset.urlAide
-          : action === "tags"
-            ? root.dataset.urlTags
-            : root.dataset.urlMood;
+      let url = "";
+      if (action === "aide") {
+        url = root.dataset.urlAide;
+      } else if (action === "tags") {
+        url = root.dataset.urlTags;
+      } else if (action === "mood") {
+        url = root.dataset.urlMood;
+      } else if (action === "title") {
+        url = root.dataset.urlTitle;
+      } else if (action === "intentions") {
+        url = root.dataset.urlIntentions;
+      }
       if (!url) return;
+
+      const payload = formPayload(root);
+      if (!payload.content || !payload.content.trim()) {
+        setAiStatus(status, "Veuillez d’abord saisir ou coller du texte dans « Votre texte ».", true);
+        return;
+      }
 
       button.disabled = true;
       setAiStatus(status, "Gemini réfléchit…");
@@ -749,8 +761,78 @@
       results.innerHTML = "";
 
       try {
-        const data = await postJson(url, formPayload(root));
-        if (action === "aide") {
+        const data = await postJson(url, payload);
+        if (action === "title") {
+          const titleInput = document.querySelector("#id_title");
+          if (data.title) {
+            if (titleInput) {
+              titleInput.value = data.title;
+              titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+              titleInput.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+            setAiStatus(status, `Titre suggéré et appliqué : « ${data.title} »`);
+          } else {
+            setAiStatus(status, "Impossible de suggérer un titre pour ce texte.");
+          }
+        } else if (action === "intentions") {
+          const intentions = data.intentions || [];
+          if (!intentions.length) {
+            setAiStatus(status, "Aucun objectif repéré dans votre texte. (Astuce : écrivez « demain je dois... » ou « je veux planifier... »).");
+          } else {
+            setAiStatus(status, `${intentions.length} objectif(s) repéré(s). Cliquez pour créer un rappel automatique :`);
+            intentions.forEach((item) => {
+              const li = document.createElement("li");
+              li.className = "ai-intention-card";
+              li.style.cssText = "display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.65rem 0.85rem; background: var(--bg-card, #fff); border: 1px solid var(--border-color, #e2e8f0); border-radius: 8px; margin-top: 0.5rem;";
+
+              const info = document.createElement("div");
+              info.style.cssText = "flex: 1; text-align: left;";
+              const strong = document.createElement("strong");
+              strong.style.cssText = "display: block; font-size: 0.95rem; color: var(--color-heading, #1e293b);";
+              strong.textContent = item.title;
+              info.appendChild(strong);
+
+              if (item.note) {
+                const noteDiv = document.createElement("div");
+                noteDiv.className = "small muted";
+                noteDiv.style.cssText = "font-size: 0.8rem; margin-top: 2px;";
+                noteDiv.textContent = item.note;
+                info.appendChild(noteDiv);
+              }
+
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "btn btn-sm btn-primary";
+              btn.style.cssText = "flex-shrink: 0; font-size: 0.8rem; padding: 5px 12px; border-radius: 6px;";
+              btn.innerHTML = `<i data-lucide="bell" style="width:13px; height:13px; margin-right:4px; vertical-align:middle;"></i>Créer rappel`;
+
+              btn.addEventListener("click", async () => {
+                if (!root.dataset.urlReminder) return;
+                btn.disabled = true;
+                btn.textContent = "Création...";
+                try {
+                  const remRes = await postJson(root.dataset.urlReminder, {
+                    title: item.title,
+                    note: item.note || "",
+                  });
+                  if (remRes.ok) {
+                    btn.className = "badge badge-success";
+                    btn.innerHTML = `<i data-lucide="check" style="width:13px; height:13px; margin-right:4px; vertical-align:middle;"></i>Rappel créé`;
+                    refreshIcons();
+                  }
+                } catch (e) {
+                  btn.disabled = false;
+                  btn.textContent = "Erreur";
+                }
+              });
+
+              li.appendChild(info);
+              li.appendChild(btn);
+              results.appendChild(li);
+            });
+            results.hidden = false;
+          }
+        } else if (action === "aide") {
           setAiStatus(status, "Cliquez une piste pour l’ajouter au texte.");
           (data.pistes || []).forEach((piste) => {
             const li = document.createElement("li");
@@ -810,6 +892,29 @@
         button.disabled = false;
       }
     });
+
+    const openEntryBtn = document.querySelector("[data-ai-open-entry]");
+    if (openEntryBtn) {
+      openEntryBtn.addEventListener("click", () => {
+        const form = openEntryBtn.closest("form") || document.querySelector(".ai-assist-playground");
+        if (!form) return;
+        const title = form.querySelector("#id_title")?.value || "";
+        const content = form.querySelector("#id_content")?.value || "";
+        const tags = form.querySelector("#id_tags_input")?.value || "";
+        const mood = form.querySelector('input[name="mood"]:checked')?.value || "";
+
+        const params = new URLSearchParams();
+        if (title) params.set("title", title);
+        if (content) params.set("content", content);
+        if (tags) params.set("tags", tags);
+        if (mood) params.set("mood", mood);
+
+        const qs = params.toString();
+        if (qs) {
+          openEntryBtn.href = openEntryBtn.href.split("?")[0] + "?" + qs;
+        }
+      });
+    }
   }
 
   function initAiPrompt() {

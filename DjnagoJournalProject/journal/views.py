@@ -452,12 +452,20 @@ def _save_embedding_best_effort(entry):
 @member_required
 def entry_create(request):
     initial = {}
+    if request.GET.get('title'):
+        initial['title'] = request.GET['title']
     if request.GET.get('humeur') in MOOD_ORDER:
         initial['mood'] = request.GET['humeur']
+    if request.GET.get('mood') in MOOD_ORDER:
+        initial['mood'] = request.GET['mood']
     if request.GET.get('categorie') in EntreeJournal.Categorie.values:
         initial['categorie'] = request.GET['categorie']
     if request.GET.get('prompt'):
         initial['content'] = request.GET.get('prompt')
+    if request.GET.get('content'):
+        initial['content'] = request.GET.get('content')
+    if request.GET.get('tags'):
+        initial['tags_input'] = request.GET.get('tags')
     form = EntryForm(request.POST or None, request.FILES or None, initial=initial)
     if request.method == 'POST' and form.is_valid():
         entry = form.save(commit=False)
