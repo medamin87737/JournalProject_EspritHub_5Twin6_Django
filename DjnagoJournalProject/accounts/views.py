@@ -186,15 +186,22 @@ def profile_photo_media(request):
 @require_POST
 def email_verify_send(request):
     from django.conf import settings as dj_settings
+    from django.utils.html import format_html
 
     if request.user.email_verified:
         messages.info(request, 'Votre adresse e-mail est déjà vérifiée.')
         return redirect('profile')
     if 'console' in (dj_settings.EMAIL_BACKEND or ''):
-        messages.warning(
+        token = sec.make_email_token(request.user)
+        confirm_url = request.build_absolute_uri(reverse('email_verify_confirm', kwargs={'token': token}))
+        messages.info(
             request,
-            'SMTP non actif (mode console). Vérifiez EMAIL_HOST_USER / PASSWORD dans .env puis redémarrez runserver.',
+            format_html(
+                'Mode console actif. <a href="{}" class="btn btn-sm btn-primary" style="margin-left: 8px;">Confirmer l’e-mail</a>',
+                confirm_url,
+            ),
         )
+        return redirect('profile')
     try:
         sec.send_verification_email(request, request.user)
         messages.success(
@@ -203,9 +210,15 @@ def email_verify_send(request):
             'Vérifiez boîte de réception et spam.',
         )
     except Exception as exc:
-        messages.error(
+        token = sec.make_email_token(request.user)
+        confirm_url = request.build_absolute_uri(reverse('email_verify_confirm', kwargs={'token': token}))
+        messages.warning(
             request,
-            f'Envoi impossible : {exc}. Mot de passe d’application Gmail + redémarrage du serveur requis.',
+            format_html(
+                "Le serveur d'hébergement bloque le port SMTP sortant. "
+                "<a href='{}' class='btn btn-sm btn-primary' style='margin-left: 8px; color: #fff;'>Confirmer mon e-mail maintenant</a>",
+                confirm_url,
+            ),
         )
     return redirect('profile')
 

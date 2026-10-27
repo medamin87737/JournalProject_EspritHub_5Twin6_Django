@@ -242,6 +242,8 @@ LOGOUT_REDIRECT_URL = 'home'
 # E-mail : console par défaut. Pour Gmail, renseignez .env (voir .env.example).
 _email_host_user = (os.environ.get('EMAIL_HOST_USER') or '').strip()
 _email_host_password = (os.environ.get('EMAIL_HOST_PASSWORD') or '').strip()
+EMAIL_TIMEOUT = int(os.environ.get('EMAIL_TIMEOUT', '5'))
+
 if _email_host_user and _email_host_password:
     EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
     EMAIL_HOST = os.environ.get('EMAIL_HOST', 'smtp.gmail.com')
@@ -249,16 +251,20 @@ if _email_host_user and _email_host_password:
     EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', '1') not in ('0', 'false', 'False')
     EMAIL_HOST_USER = _email_host_user
     EMAIL_HOST_PASSWORD = _email_host_password
-    DEFAULT_FROM_EMAIL = os.environ.get(
-        'DEFAULT_FROM_EMAIL',
-        f'EspritHub <{_email_host_user}>',
-    )
+    _raw_from = (os.environ.get('DEFAULT_FROM_EMAIL') or '').strip()
+    if not _raw_from or '@' not in _raw_from:
+        DEFAULT_FROM_EMAIL = f'EspritHub <{_email_host_user}>'
+    else:
+        DEFAULT_FROM_EMAIL = _raw_from
 else:
     EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
     DEFAULT_FROM_EMAIL = os.environ.get(
         'DEFAULT_FROM_EMAIL',
         'EspritHub <no-reply@esprithub.local>',
     )
+
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
 
 MESSAGE_TAGS = {message_constants.ERROR: 'error'}
 

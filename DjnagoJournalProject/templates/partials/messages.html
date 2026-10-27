@@ -6,7 +6,7 @@
     {% elif message.tags == 'error' %}<i data-lucide="circle-alert" aria-hidden="true"></i>
     {% elif message.tags == 'warning' %}<i data-lucide="triangle-alert" aria-hidden="true"></i>
     {% else %}<i data-lucide="info" aria-hidden="true"></i>{% endif %}
-    <div class="alert-body">{{ message }}</div>
+    <div class="alert-body">{{ message|safe }}</div>
     <button type="button" class="alert-close" data-dismiss aria-label="Fermer le message"><i data-lucide="x" aria-hidden="true"></i></button>
   </div>
   {% endfor %}
